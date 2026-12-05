@@ -398,3 +398,57 @@ def test_any_member_lists_only_admin_and_manager_change(client, db_session, two_
             "items": [{"product_id": product, "quantity": 1, "unit_price": 100}],
         }))
         assert bill["sales_person_name"] == "Alices Seller"
+
+
+# ── Invoice Feed CSV (#1483) ─────────────────────────────────────────────────
+
+
+def _set_sales_persons(client, on: bool) -> None:
+    profile = _ok(client.get("/api/company/"))
+    payload = {key: profile[key] for key in ("name", "address", "gst", "phone_number")}
+    _ok(client.put("/api/company/", json={**payload, "enable_sales_persons": on}))
+
+
+def _csv_rows(client) -> list[list[str]]:
+    import csv
+    import io
+
+    response = client.get("/api/invoices/export")
+    assert response.status_code == 200, response.text
+    return list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
+
+
+def test_csv_has_no_sales_person_column_while_the_setting_is_off(client, company, bill_parts):
+    ravi = _person(client, "Ravi")
+    _ok(_bill(client, bill_parts, sales_person_id=ravi["id"]))
+
+    header, *rows = _csv_rows(client)
+    assert "Sales person" not in header
+    assert header[-1] == "Payment Status"
+    assert all(len(row) == len(header) for row in rows)
+    assert "Ravi" not in {cell for row in rows for cell in row}
+
+
+def test_csv_ends_with_the_sales_person_while_the_setting_is_on(client, company, bill_parts):
+    _set_sales_persons(client, True)
+    ravi = _person(client, "Ravi")
+    imran = _person(client, "Imran")
+    with_ravi = _ok(_bill(client, bill_parts, sales_person_id=ravi["id"]))
+    with_imran = _ok(_bill(client, bill_parts, sales_person_id=imran["id"]))
+    without = _ok(_bill(client, bill_parts))
+    # A rename shows on the bill, and a removed person's bills keep the name.
+    _ok(client.put(f"/api/sales-persons/{ravi['id']}", json={"name": "Ravi Kumar"}))
+    _ok(client.put(f"/api/sales-persons/{imran['id']}", json={"is_active": False}))
+
+    header, *rows = _csv_rows(client)
+    assert header[-2:] == ["Payment Status", "Sales person"]
+    by_number = {row[0]: row[-1] for row in rows}
+    assert by_number[with_ravi["invoice_number"]] == "Ravi Kumar"
+    assert by_number[with_imran["invoice_number"]] == "Imran"
+    assert by_number[without["invoice_number"]] == ""
+    assert all(len(row) == len(header) for row in rows)
+
+    # Turned off again: the file is as before, and nothing was deleted.
+    _set_sales_persons(client, False)
+    header, *_ = _csv_rows(client)
+    assert header[-1] == "Payment Status"

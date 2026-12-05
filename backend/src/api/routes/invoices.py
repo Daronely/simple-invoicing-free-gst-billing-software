@@ -444,10 +444,13 @@ def export_invoices_csv(
             .all()
         )
         payment_summaries = build_invoice_payment_summaries(db, invoices)
+        # Who made each sale (#1483): a last column, only while the company has
+        # sales persons switched on. Off, the file is exactly as before.
+        with_sales_person = bool(active_company.enable_sales_persons)
 
         buffer = StringIO(newline="")
         writer = csv.writer(buffer)
-        writer.writerow(_CSV_COLUMNS)
+        writer.writerow([*_CSV_COLUMNS, "Sales person"] if with_sales_person else _CSV_COLUMNS)
         for invoice in invoices:
             summary = payment_summaries.get(invoice.id)
             if invoice.status == "cancelled":
@@ -455,7 +458,7 @@ def export_invoices_csv(
             else:
                 payment_status = summary.payment_status if summary else "unpaid"
             invoice_date = invoice.invoice_date.date().isoformat() if invoice.invoice_date else ""
-            writer.writerow([
+            row = [
                 invoice.invoice_number or "",
                 invoice_date,
                 _VOUCHER_TYPE_LABELS.get(invoice.voucher_type, invoice.voucher_type or ""),
@@ -467,7 +470,10 @@ def export_invoices_csv(
                 f"{Decimal(invoice.igst_amount or 0):.2f}",
                 f"{Decimal(invoice.total_amount or 0):.2f}",
                 payment_status,
-            ])
+            ]
+            if with_sales_person:
+                row.append(invoice.sales_person_name or "")
+            writer.writerow(row)
 
         # utf-8-sig: the BOM makes Excel read non-ASCII party names / symbols correctly.
         csv_bytes = buffer.getvalue().encode("utf-8-sig")
