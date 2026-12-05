@@ -19,6 +19,8 @@ import { useInvoiceModalStore } from '../store/useInvoiceModalStore';
 import { useInvoiceCancelStore } from '../store/useInvoiceCancelStore';
 import { exportInvoicesCsv, fetchCompanyProfile, fetchInvoicePage, fetchProducts } from '../features/invoices/api';
 import { invoiceQueryKeys } from '../features/invoices/queryKeys';
+import { fetchSalesPersons, salesPersonQueryKeys } from '../features/salesPersons/api';
+import { removedSalesPersonIds } from '../features/salesPersons/salesPersons';
 import EmptyState from '../components/EmptyState';
 import PageSizeSelect, { readStoredPageSize, storePageSize } from '../components/PageSizeSelect';
 import { numericParam, textParam } from '../utils/deepLink';
@@ -353,6 +355,15 @@ export default function InvoicesAdvancedView() {
   const company = companyQuery.data ?? null;
   const activeCurrencyCode = company?.currency_code || 'INR';
   const products = productsQuery.data ?? [];
+  /* Sales person (#1483): a column and a card line while the setting is on. The full
+     list only says which names were removed; the bill carries its own name. */
+  const salesPersonsOn = Boolean(company?.enable_sales_persons);
+  const salesPersonsQuery = useQuery({
+    queryKey: salesPersonQueryKeys.list(true),
+    queryFn: () => fetchSalesPersons(true),
+    enabled: salesPersonsOn,
+  });
+  const removedIds = useMemo(() => removedSalesPersonIds(salesPersonsQuery.data), [salesPersonsQuery.data]);
 
   const loading =
     fyLoading ||
@@ -702,6 +713,8 @@ export default function InvoicesAdvancedView() {
                   onCreditNote={handleCreditNote}
                   onDuplicate={handleDuplicate}
                   onRecordPayment={setPaymentInvoice}
+                  salesPersonsOn={salesPersonsOn}
+                  removedSalesPersonIds={removedIds}
                 />
               ))}
           </div>
@@ -710,6 +723,8 @@ export default function InvoicesAdvancedView() {
             invoices={invoices}
             currencyCode={activeCurrencyCode}
             onRowClick={openPreview}
+            salesPersonsOn={salesPersonsOn}
+            removedSalesPersonIds={removedIds}
           />
         )}
       </section>

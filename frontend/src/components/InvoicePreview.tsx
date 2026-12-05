@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, Download, FileJson, IndianRupee, Mail, Printer, Share2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEscapeClose } from '../hooks/useEscapeClose';
@@ -16,6 +17,7 @@ import CopiesStepper from './CopiesStepper';
 import PaperSizePicker from './PaperSizePicker';
 import PrintPaperStrip from './PrintPaperStrip';
 import { usePaperChoice } from '../hooks/usePaperChoice';
+import { fetchCompanyProfile } from '../features/invoices/api';
 import ReceiptModal from './ReceiptModal';
 import { canRecordPayment } from '../utils/invoicePayment';
 import { lacksInvoiceBankDetails } from '../utils/invoiceBankNotice';
@@ -50,6 +52,10 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
   const [retrying, setRetrying] = useState(false);
   const [copies, setCopies] = useState(1);
   const [paper, setPaper, requestPaper] = usePaperChoice();
+  /* Who made the sale (#1483): on screen only, while the company has sales persons on.
+     The same query as the paper choice above, so no second request. */
+  const { data: companyProfile } = useQuery({ queryKey: ['company', 'profile'], queryFn: fetchCompanyProfile, staleTime: 60_000 });
+  const salesPersonName = companyProfile?.enable_sales_persons ? invoice.sales_person_name?.trim() : '';
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(true);
   const [pdfError, setPdfError] = useState('');
@@ -272,6 +278,7 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
                   {invoice.source_challan_date ? ` dated ${formatInvoiceDateLabel(invoice.source_challan_date)}` : null}
                 </>
               ) : null}
+              {salesPersonName ? ` · Sales person: ${salesPersonName}` : null}
               {(invoice.tds_amount ?? 0) > 0 ? (
                 <>
                   {' · '}

@@ -5,6 +5,7 @@ import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import OverdueBadge from './OverdueBadge';
 import RepeatChip from './RepeatChip';
 import { canRecordPayment } from '../utils/invoicePayment';
+import { salesPersonLabel } from '../features/salesPersons/salesPersons';
 
 interface InvoicesCompactCardProps {
   invoice: Invoice;
@@ -16,11 +17,17 @@ interface InvoicesCompactCardProps {
   onCreditNote?: (invoice: Invoice) => void;
   onDuplicate?: (invoice: Invoice) => void;
   onRecordPayment?: (invoice: Invoice) => void;
+  /** The company has sales persons on (#1483): the bill's person shows under the customer. */
+  salesPersonsOn?: boolean;
+  removedSalesPersonIds?: ReadonlySet<number>;
 }
 
-  export default function InvoicesCompactCard({ invoice, currencyCode, onPreview, onEdit, onCancel, onRestore, onCreditNote, onDuplicate, onRecordPayment }: InvoicesCompactCardProps) {
+const NO_IDS: ReadonlySet<number> = new Set();
+
+  export default function InvoicesCompactCard({ invoice, currencyCode, onPreview, onEdit, onCancel, onRestore, onCreditNote, onDuplicate, onRecordPayment, salesPersonsOn = false, removedSalesPersonIds = NO_IDS }: InvoicesCompactCardProps) {
   const isCredit = invoice.voucher_type === 'purchase';
   const isCancelled = invoice.status === 'cancelled';
+  const salesPerson = salesPersonsOn ? salesPersonLabel(invoice, removedSalesPersonIds) : '';
 
   return (
       <article className={`invoice-compact-card invoice-compact-card--${invoice.voucher_type} ${isCancelled ? 'invoice-compact-card--cancelled' : ''}`}>
@@ -32,6 +39,9 @@ interface InvoicesCompactCardProps {
                 <h3 className="invoice-compact-card__ledger">
                 {invoice.ledger?.name || 'Unknown Ledger'}
               </h3>
+              {salesPerson ? (
+                <p className="invoice-compact-card__meta">Sales person: {salesPerson}</p>
+              ) : null}
                 <p className="invoice-compact-card__meta invoice-compact-card__number">
                 Bill {invoice.invoice_number}
               </p>

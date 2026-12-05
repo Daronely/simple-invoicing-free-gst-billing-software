@@ -23,7 +23,21 @@ import { isInterstateSupply } from '../../utils/invoiceTax';
 import { isInterstatePlaceOfSupply, resolvePlaceOfSupply, stalePlaceOfSupplyWarning, type PlaceOfSupplyChoice } from '../../utils/gstStates';
 import PlaceOfSupplyField from '../../components/PlaceOfSupplyField';
 import { createDueDateFormState, formatInvoiceDateLabel, resolveDueDate, type DueDateMode } from '../../utils/invoiceDueDate.ts';
-import { readInvoiceComposerPrefs, updateInvoiceComposerPrefs } from '../../utils/invoiceComposerPrefs.ts';
+import {
+  forgetSalesPersonId,
+  readInvoiceComposerPrefs,
+  readLastSalesPersonId,
+  rememberSalesPersonId,
+  updateInvoiceComposerPrefs,
+} from '../../utils/invoiceComposerPrefs.ts';
+import { fetchSalesPersons, salesPersonQueryKeys } from '../../features/salesPersons/api';
+import {
+  canManageSalesPersons,
+  composerSalesPersonOptions,
+  effectiveSalesPersonId,
+  salesPersonPayload,
+  type KeptSalesPerson,
+} from '../../features/salesPersons/salesPersons';
 import { useFY } from '../../context/FYContext';
 import FYDateWarning from '../../components/FYDateWarning';
 import { useShortcuts } from '../../context/ShortcutsContext';
@@ -53,7 +67,7 @@ import { createQuotation, fetchConversionDraft, fetchQuotationById, updateQuotat
 import { quotationQueryKeys } from '../../features/quotations/queryKeys';
 import { convertDeliveryChallan, fetchChallanConversionDraft } from '../../features/deliveryChallans/api';
 import { deliveryChallanQueryKeys } from '../../features/deliveryChallans/queryKeys';
-import { hasComposerDocumentParam, isFirstRun, opensQuotationComposer, showBillTypeRow, urlPicksBillType, voucherTypeOptions } from '../../utils/getStarted';
+import { activeCompanyId, hasComposerDocumentParam, isFirstRun, opensQuotationComposer, showBillTypeRow, urlPicksBillType, voucherTypeOptions } from '../../utils/getStarted';
 import { challanQuantityNotes, challanReferenceText, readChallanAlreadyInvoiced } from '../../utils/challanConversion';
 import {
   composerDocumentName,
@@ -244,6 +258,12 @@ export default function InvoicesPage() {
   /** The document being edited, duplicated or converted already carries TCS, so the block stays even if the company setting is off. */
   const [tcsHadSaved, setTcsHadSaved] = useState(false);
   const [tcsNotice, setTcsNotice] = useState('');
+  /* Sales person (#1483), sales bills only, while the company has it on. A new bill
+     starts at the person last picked on a saved new bill (per company, this device);
+     an edit shows the bill's own, kept even when that person was removed. */
+  const [salesPersonCompanyId] = useState(activeCompanyId);
+  const [salesPersonPick, setSalesPersonPick] = useState(() => String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+  const [keptSalesPerson, setKeptSalesPerson] = useState<KeptSalesPerson>(null);
   const [referenceNotes, setReferenceNotes] = useState('');
   const [paymentMode, setPaymentMode] = useState('cash');
   const [paymentReference, setPaymentReference] = useState('');
@@ -645,6 +665,19 @@ export default function InvoicesPage() {
     }];
   });
   const tcsVisible = (voucherType === 'sales' || isQuote) && Boolean(company?.enable_tcs || tcsHadSaved);
+  const salesPersonsOn = Boolean(company?.enable_sales_persons);
+  const salesPersonShown = salesPersonsOn && voucherType === 'sales';
+  const salesPersonsQuery = useQuery({
+    queryKey: salesPersonQueryKeys.list(false),
+    queryFn: () => fetchSalesPersons(false),
+    enabled: salesPersonsOn,
+  });
+  const salesPersonOptions = composerSalesPersonOptions(salesPersonsQuery.data, keptSalesPerson);
+  const salesPersonValue = effectiveSalesPersonId(salesPersonPick, salesPersonOptions);
+  /* Turned off: forget the remembered person, so off and on again starts at None. */
+  useEffect(() => {
+    if (company && !company.enable_sales_persons) forgetSalesPersonId(salesPersonCompanyId);
+  }, [company, salesPersonCompanyId]);
   const { data: tcsSections } = useQuery({
     queryKey: ['tcs-sections', invoiceDate],
     queryFn: () => fetchTcsSections(invoiceDate),
@@ -1471,6 +1504,8 @@ export default function InvoicesPage() {
     setTcsForm(EMPTY_TCS_FORM);
     setTcsHadSaved(false);
     setTcsNotice('');
+    setSalesPersonPick(String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+    setKeptSalesPerson(null);
     setStockShortage(null);
     setPaymentMode('cash');
     setPaymentReference('');
@@ -1581,6 +1616,7 @@ export default function InvoicesPage() {
     setTcsForm(tcsFormFromDocument(quotation));
     setTcsHadSaved(quotation.tcs_section_id != null);
     setTcsNotice('');
+    setKeptSalesPerson(null);
     loadBillDiscount(quotation, { editing: true });
     setInvoiceDate(quotation.quotation_date);
     setValidUntil(quotation.valid_until ?? '');
@@ -1623,6 +1659,9 @@ export default function InvoicesPage() {
     // The invoice is new: TCS shows and is sent only while the company has TCS on.
     setTcsHadSaved(false);
     setTcsNotice('');
+    // A new bill: the box starts at the remembered sales person.
+    setSalesPersonPick(String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+    setKeptSalesPerson(null);
     loadBillDiscount(
       { ...invoice, discount_mode: draft.quotation_discount_mode ?? 'after_tax' },
       {
@@ -1673,6 +1712,8 @@ export default function InvoicesPage() {
     setTcsForm(tcsFormFromDocument(invoice));
     setTcsHadSaved(false);
     setTcsNotice('');
+    setSalesPersonPick(String(readLastSalesPersonId(salesPersonCompanyId) ?? ''));
+    setKeptSalesPerson(null);
     loadBillDiscount({ ...invoice, discount_mode: 'before_tax' }, { editing: false });
     const dates = conversionDateDefaults(readInvoiceComposerPrefs());
     setInvoiceDate(dates.invoiceDate);
@@ -1777,6 +1818,11 @@ export default function InvoicesPage() {
     setTcsForm(tcsFormFromDocument(invoice));
     setTcsHadSaved(invoice.tcs_section_id != null);
     setTcsNotice('');
+    // The bill's own sales person, never the remembered one; a removed one stays picked.
+    setSalesPersonPick(invoice.sales_person_id ? String(invoice.sales_person_id) : '');
+    setKeptSalesPerson(invoice.sales_person_id && invoice.sales_person_name
+      ? { id: invoice.sales_person_id, name: invoice.sales_person_name }
+      : null);
     loadBillDiscount(invoice, { editing: true });
     setSelectedLedgerId(String(invoice.ledger_id));
     setPlaceOfSupplyChoice(invoice.place_of_supply ? { ledgerId: String(invoice.ledger_id), code: invoice.place_of_supply } : null);
@@ -1857,6 +1903,9 @@ export default function InvoicesPage() {
     // A duplicate is a new invoice: it carries TCS only while the company has TCS on.
     setTcsHadSaved(false);
     setTcsNotice('');
+    // The copy keeps the bill's sales person while they are active; otherwise None.
+    setSalesPersonPick(invoice.voucher_type === 'sales' && invoice.sales_person_id ? String(invoice.sales_person_id) : '');
+    setKeptSalesPerson(null);
     // Before GST an old flat discount above the subtotal comes down to it, as the server's copy does.
     loadBillDiscount(
       { ...invoice, discount_value: copiedDiscountValue(invoice) },
@@ -2065,6 +2114,8 @@ export default function InvoicesPage() {
         discount_value: invoiceDiscountValue ? Number(invoiceDiscountValue) : null,
         discount_mode: discountMode,
         ...(tcsVisible && voucherType === 'sales' ? buildTcsPayload(tcsForm, tcsSection, selectedLedger, tcsHadSaved) : {}),
+        /* Left out while the setting is off, so an old bill keeps its name. */
+        ...salesPersonPayload(salesPersonsOn, voucherType, salesPersonValue),
         ...(voucherType === 'sales' ? {
           place_of_supply: placeOfSupply || null,
           shipping_address_same_as_billing: shippingSameAsBilling,
@@ -2150,6 +2201,11 @@ export default function InvoicesPage() {
 
       // The company has an invoice now: the composer stops offering the first-invoice next step.
       queryClient.setQueriesData({ queryKey: FIRST_INVOICE_QUERY_KEY }, true);
+      /* A new sales bill remembers its sales person, None included, for the next one.
+         An edit never does. Not before the list has loaded: the box showed None then. */
+      if (!editingInvoiceId && salesPersonShown && salesPersonsQuery.data) {
+        rememberSalesPersonId(salesPersonCompanyId, salesPersonValue ? Number(salesPersonValue) : null);
+      }
       resetInvoiceForm();
       await refreshInvoicesAfterMutation();
     } catch (err) {
@@ -2529,7 +2585,7 @@ export default function InvoicesPage() {
               )}
             </div>
 
-            <div className="field-grid">
+            <div className={`field-grid${salesPersonShown ? ' composer-header--sales-person' : ''}`}>
               <div className="field">
                 <label htmlFor="invoice-ledger">{counterparty.label}</label>
                 <LedgerCombobox
@@ -2602,6 +2658,32 @@ export default function InvoicesPage() {
                 <FieldError id="invoice-date" errors={fieldErrors.errors} />
                 <FYDateWarning date={invoiceDate} outcome={`The ${documentName} will still be created.`} />
               </div>
+
+              {salesPersonShown ? (
+                <div className="field">
+                  <label htmlFor="invoice-sales-person">
+                    Sales person <span className="field-label__optional">(optional)</span>
+                  </label>
+                  <select
+                    id="invoice-sales-person"
+                    className="select"
+                    value={salesPersonValue}
+                    onChange={(event) => setSalesPersonPick(event.target.value)}
+                  >
+                    {salesPersonOptions.map((option) => (
+                      <option key={option.value || 'none'} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                  {salesPersonsQuery.data && salesPersonOptions.length === 1 ? (
+                    <small className="field-hint">
+                      No sales persons yet.
+                      {canManageSalesPersons(companyRole ?? userRole) ? (
+                        <>{' '}<Link className="link-button" to="/settings/sales-persons">Add them in Settings</Link></>
+                      ) : null}
+                    </small>
+                  ) : null}
+                </div>
+              ) : null}
 
               {isQuote ? (
                 <div className="field">

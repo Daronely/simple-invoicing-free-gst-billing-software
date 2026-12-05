@@ -3,14 +3,23 @@ import formatCurrency from '../utils/formatting';
 import { formatInvoiceDateLabel } from '../utils/invoiceDueDate.ts';
 import OverdueBadge from './OverdueBadge';
 import RepeatChip from './RepeatChip';
+import { salesPersonLabel, showSalesPersonColumn } from '../features/salesPersons/salesPersons';
 
 interface InvoicesTableProps {
   invoices: Invoice[];
   currencyCode: string;
   onRowClick: (invoice: Invoice) => void;
+  /** The company has sales persons on (#1483). */
+  salesPersonsOn?: boolean;
+  /** Removed sales persons, labelled `(removed)`. */
+  removedSalesPersonIds?: ReadonlySet<number>;
 }
 
-export default function InvoicesTable({ invoices, currencyCode, onRowClick }: InvoicesTableProps) {
+const NO_IDS: ReadonlySet<number> = new Set();
+
+export default function InvoicesTable({ invoices, currencyCode, onRowClick, salesPersonsOn = false, removedSalesPersonIds = NO_IDS }: InvoicesTableProps) {
+  // Only when a bill on this page has a person: otherwise the table is as it always was.
+  const withSalesPerson = showSalesPersonColumn(salesPersonsOn, invoices);
   return (
     <div className="invoice-feed-table-wrap">
       <table className="invoice-feed-table">
@@ -21,6 +30,7 @@ export default function InvoicesTable({ invoices, currencyCode, onRowClick }: In
             <th scope="col">Date</th>
             <th scope="col">Due</th>
             <th scope="col">Buyer / Supplier</th>
+            {withSalesPerson ? <th scope="col">Sales person</th> : null}
             <th scope="col">Amount</th>
             <th scope="col">Type</th>
             <th scope="col">Status</th>
@@ -55,6 +65,7 @@ export default function InvoicesTable({ invoices, currencyCode, onRowClick }: In
                     <div className="invoice-feed-table__meta">Ref: {invoice.supplier_invoice_number}</div>
                   )}
                 </td>
+                {withSalesPerson ? <td>{salesPersonLabel(invoice, removedSalesPersonIds)}</td> : null}
                 <td className="invoice-feed-table__amount">
                   {formatCurrency(invoice.total_amount, invoice.company_currency_code || currencyCode)}
                 </td>
