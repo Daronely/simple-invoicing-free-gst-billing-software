@@ -204,6 +204,20 @@ describe('visibleSettingsGroups', () => {
     expect(paths).not.toContain('/settings/email-history');
   });
 
+  it('lists Sales persons right after Company, for admins and managers only (#1483)', () => {
+    const organisation = (isAdmin: boolean, isManager: boolean) =>
+      visibleSettingsGroups(isAdmin, false, isManager).find((g) => g.id === 'organisation')?.items.map((item) => item.to) ?? [];
+    expect(organisation(true, false).slice(0, 2)).toEqual(['/settings/company', '/settings/sales-persons']);
+    expect(organisation(false, true).slice(0, 2)).toEqual(['/settings/company', '/settings/sales-persons']);
+    // Staff: no link (App.tsx also guards the route).
+    expect(organisation(false, false)).not.toContain('/settings/sales-persons');
+    // A manager gets no admin-only page from this.
+    expect(organisation(false, true)).not.toContain('/settings/marketplace');
+    const item = SETTINGS_GROUPS.flatMap((g) => g.items).find((entry) => entry.to === '/settings/sales-persons');
+    expect(item?.label).toBe('Sales persons');
+    expect(item?.description).toBe('Pick who made each sale and see each person’s sales.');
+  });
+
   it('marks every platform-only item admin-only too', () => {
     for (const item of SETTINGS_GROUPS.flatMap((g) => g.items)) {
       if (item.platformOnly) expect(item.adminOnly).toBe(true);

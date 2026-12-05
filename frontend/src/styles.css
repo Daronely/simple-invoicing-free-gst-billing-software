@@ -11985,3 +11985,110 @@ a.ledger-chip:focus-visible {
 .produce-shortfall__actions .button--small {
   min-height: 44px;
 }
+
+/* ── Sales persons (#1483) ───────────────────────────────────────── */
+/* Settings › Sales persons: the on/off tick, the add field and one row per name. */
+
+.sales-person-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sales-person-toggle input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.sales-person-toggle label {
+  margin-bottom: 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sales-person-toggle__status {
+  margin-left: auto;
+}
+
+/* Lines up with the label, past the 22px tick and its gap. */
+.sales-person-toggle__hint {
+  margin-left: 32px;
+}
+
+.sales-person-add {
+  display: flex;
+  gap: 8px;
+}
+
+.sales-person-add .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sales-person-list {
+  gap: 8px;
+}
+
+.sales-person-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 8px 8px 14px;
+}
+
+.sales-person-row__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sales-person-row--editing {
+  display: grid;
+  align-items: stretch;
+  border-color: rgb(var(--rgb-accent) / 0.5);
+  padding: 12px 14px;
+}
+
+.sales-person-row__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sales-person-row--removed {
+  border-style: dashed;
+}
+
+.sales-person-row__removed-name {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.sales-person-removed-title {
+  margin: 8px 0 0;
+}
+
+/* Row buttons are 44px on touch (the issue's acceptance criterion). */
+@media (pointer: coarse), (max-width: 767px) {
+  .sales-person-row__button,
+  .sales-person-add .button {
+    min-height: 44px;
+  }
+}
+
+/* The composer's header row with the Sales person box: Customer, Invoice date
+   and Sales person on one row (1.5fr 1fr 1fr). Under 720px .field-grid is one
+   column, so the box sits under Invoice date. */
+@media (min-width: 721px) {
+  .field-grid.composer-header--sales-person {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.field-label__optional {
+  font-weight: 500;
+  color: var(--muted);
+}

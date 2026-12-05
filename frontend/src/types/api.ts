@@ -315,6 +315,15 @@ export type CompanyProfile = {
   enable_purchase_tds?: boolean;
   /** Optional TCS on sales invoices (#769). Off by default. */
   enable_tcs?: boolean;
+  /** Pick a sales person on sales bills (#1456, #1483). Off by default. */
+  enable_sales_persons?: boolean;
+};
+
+/** Who made a sale (#1456): a name, not a login. Never deleted; removed ones are inactive. */
+export type SalesPerson = {
+  id: number;
+  name: string;
+  is_active: boolean;
 };
 
 export type EwayBillSettings = {
@@ -369,6 +378,7 @@ export type CompanyProfileUpdate = {
   // TDS (#768, #770)
   enable_purchase_tds?: boolean;
   enable_tcs?: boolean;
+  enable_sales_persons?: boolean;
 };
 
 export type CompanyAccountType = 'bank' | 'cash';
@@ -497,6 +507,9 @@ export type Invoice = {
   repeat_until?: string | null;
   /** When the next bill is due. Null: the bill does not repeat. */
   repeat_next_date?: string | null;
+  /** Who made the sale (#1456). The name is read live, so a rename shows on every bill. */
+  sales_person_id?: number | null;
+  sales_person_name?: string | null;
 };
 
 /** A bill that repeats every month (#1225). No next date: the series has ended. */
@@ -935,6 +948,8 @@ export type InvoiceCreate = {
   repeat?: { day: number; until: string | null } | null;
   /** Create only: the due bill this one is made from; its repeat moves to the new bill. */
   repeat_from_invoice_id?: number | null;
+  /** Sales bills only (#1456). On an edit, left out keeps the stored one and null clears it. */
+  sales_person_id?: number | null;
   items: InvoiceItemInput[];
 };
 

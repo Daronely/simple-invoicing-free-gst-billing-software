@@ -94,3 +94,43 @@ export function updateInvoiceComposerPrefs(patch: Partial<InvoiceComposerPrefs>)
     // Storage disabled — the in-memory selection still works for this session.
   }
 }
+
+/* The sales person last picked on a saved new sales bill (#1483), per company on
+   this phone or PC. Kept apart from the record above: that one is shared by every
+   company, and a name belongs to one company's list. */
+function lastSalesPersonKey(companyId: string | null): string {
+  return `invoice_last_sales_person:${companyId ?? 'none'}`;
+}
+
+/** The remembered person's id, or null for `None` (also the first time). */
+export function readLastSalesPersonId(companyId: string | null): number | null {
+  try {
+    const id = Number(localStorage.getItem(lastSalesPersonKey(companyId)));
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Called after a new sales bill is saved, never on an edit: editing an old bill
+ * shows that bill's person, which says nothing about who is selling today.
+ * `null` remembers `None`.
+ */
+export function rememberSalesPersonId(companyId: string | null, id: number | null): void {
+  try {
+    if (id === null) localStorage.removeItem(lastSalesPersonKey(companyId));
+    else localStorage.setItem(lastSalesPersonKey(companyId), String(id));
+  } catch {
+    /* storage blocked: the box just starts at None next time */
+  }
+}
+
+/**
+ * Back to `None`: when the setting is off, or when this person (`onlyId`) is
+ * removed. Without `onlyId` any remembered person is forgotten.
+ */
+export function forgetSalesPersonId(companyId: string | null, onlyId?: number): void {
+  if (onlyId !== undefined && readLastSalesPersonId(companyId) !== onlyId) return;
+  rememberSalesPersonId(companyId, null);
+}

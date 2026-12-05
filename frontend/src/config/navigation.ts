@@ -30,6 +30,7 @@ import {
   Store,
   Tag,
   Truck,
+  Users,
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
@@ -78,6 +79,8 @@ export type NavLeaf = {
   platformOnly?: boolean;
   /** Hide the link unless the active company has TCS switched on (`enable_tcs`). */
   tcsOnly?: boolean;
+  /** Hide the link from staff: admins and managers only. Visibility only; see file header. */
+  managerOnly?: boolean;
   shortcutAction?: ActionKey;
   /** Child paths that share this item's identity for titling purposes. */
   alsoTitles?: { path: string; title: string }[];
@@ -232,6 +235,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         description: 'Legal name, GSTIN, address, logo, invoice series and default terms.',
       },
       {
+        to: '/settings/sales-persons',
+        label: 'Sales persons',
+        icon: Users,
+        managerOnly: true,
+        description: 'Pick who made each sale and see each person’s sales.',
+      },
+      {
         to: '/settings/marketplace',
         label: 'Marketplace',
         title: 'Marketplace Settings',
@@ -351,9 +361,16 @@ export const NAV_ITEMS: NavLeaf[] = [
 ];
 
 /** Whether a nav item may be shown to a user with these capabilities. */
-export function isNavItemVisible(item: NavLeaf, isAdmin: boolean, canManagePlatform: boolean, tcsEnabled = false): boolean {
+export function isNavItemVisible(
+  item: NavLeaf,
+  isAdmin: boolean,
+  canManagePlatform: boolean,
+  tcsEnabled = false,
+  isManager = false,
+): boolean {
   if (item.tcsOnly && !tcsEnabled) return false;
   if (item.platformOnly) return canManagePlatform;
+  if (item.managerOnly) return isAdmin || isManager;
   return !item.adminOnly || isAdmin;
 }
 
@@ -369,10 +386,10 @@ export function visiblePrimaryNav(isAdmin: boolean, canManagePlatform = false, t
 }
 
 /** SETTINGS_GROUPS with unauthorised items — and any group thereby emptied — dropped. */
-export function visibleSettingsGroups(isAdmin: boolean, canManagePlatform = false): SettingsGroup[] {
+export function visibleSettingsGroups(isAdmin: boolean, canManagePlatform = false, isManager = false): SettingsGroup[] {
   return SETTINGS_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => isNavItemVisible(item, isAdmin, canManagePlatform)),
+    items: group.items.filter((item) => isNavItemVisible(item, isAdmin, canManagePlatform, false, isManager)),
   })).filter((group) => group.items.length > 0);
 }
 
