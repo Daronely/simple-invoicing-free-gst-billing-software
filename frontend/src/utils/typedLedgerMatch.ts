@@ -178,6 +178,18 @@ export function withLedger<L extends { id: number }>(list: readonly L[], ledger:
   return [...list, ledger];
 }
 
+/**
+ * The id of the opened quotation's customer to fetch by itself (#1486): the composer's page of
+ * ledgers is loaded and holds no ledger with the picked id (the book has more than a page).
+ * Null when nothing needs fetching, so a customer inside the page costs no request.
+ */
+export function savedLedgerToFetch(loaded: boolean, ledgers: readonly { id: number }[], pickedId: string): number | null {
+  if (!loaded || !pickedId) return null;
+  const id = Number(pickedId);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return ledgers.some((ledger) => ledger.id === id) ? null : id;
+}
+
 function normalised(text: string): string {
   return text.trim().replace(/\s+/g, ' ').toLowerCase();
 }

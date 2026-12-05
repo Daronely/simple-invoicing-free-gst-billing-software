@@ -245,6 +245,11 @@ export async function fetchInvoiceComposerData(input: {
 }
 
 // ---------------------------------------------------------------------------
+export async function fetchLedgerById(ledgerId: number): Promise<Ledger> {
+  const res = await api.get<Ledger>(`/ledgers/${ledgerId}`);
+  return res.data;
+}
+
 // Ledger address helpers
 // ---------------------------------------------------------------------------
 

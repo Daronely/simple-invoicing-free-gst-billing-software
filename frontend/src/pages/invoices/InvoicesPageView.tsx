@@ -27,7 +27,7 @@ import { readInvoiceComposerPrefs, updateInvoiceComposerPrefs } from '../../util
 import { useFY } from '../../context/FYContext';
 import FYDateWarning from '../../components/FYDateWarning';
 import { useShortcuts } from '../../context/ShortcutsContext';
-import { fetchBillsDueToRepeat, fetchInvoiceById, fetchInvoiceComposerData, fetchLedgerAddresses, fetchTcsSections } from '../../features/invoices/api';
+import { fetchBillsDueToRepeat, fetchInvoiceById, fetchInvoiceComposerData, fetchLedgerAddresses, fetchLedgerById, fetchTcsSections } from '../../features/invoices/api';
 import RepeatControl from './components/RepeatControl';
 import {
   DUE_CARD_ID,
@@ -103,7 +103,7 @@ import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLin
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem, type TypedItemMatch } from '../../components/typedItemMatch';
 import { runAfterPress, pressInProgress } from './afterPointerRelease';
-import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, withLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
+import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, savedLedgerToFetch, withLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
 import CustomerNotice from './components/CustomerNotice';
 import { itemNotice, itemProblem, linePickedWith, lineUnpicked, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
 import TypedItemNotice from './components/TypedItemNotice';
@@ -503,6 +503,21 @@ export default function InvoicesPage() {
       .catch(() => { if (!cancelled) setLedgerAddresses([]); });
     return () => { cancelled = true; };
   }, [selectedLedgerId]);
+
+  /* A quotation opened to edit or convert names its customer by id. When the customer is past the
+     first page of ledgers the composer loads, fetch that one and add it to the list, so the box,
+     the place of supply and the tax work as for a customer picked by search (#1486). */
+  const openedQuotation = editingQuotation !== null || conversion !== null;
+  useEffect(() => {
+    if (!openedQuotation) return;
+    const id = savedLedgerToFetch(Boolean(composerQuery.data), ledgers, selectedLedgerId);
+    if (id === null) return;
+    let cancelled = false;
+    fetchLedgerById(id)
+      .then((ledger) => { if (!cancelled) setLedgers((current) => withLedger(current, ledger)); })
+      .catch(() => { /* The box stays empty and Choose a customer. still appears. */ });
+    return () => { cancelled = true; };
+  }, [openedQuotation, composerQuery.data, ledgers, selectedLedgerId]);
 
   // Reset shipping selection when ledger changes
   useEffect(() => {

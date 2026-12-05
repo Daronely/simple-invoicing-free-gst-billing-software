@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blurAction, customerProblem, deferredPickStillDue, isTypedOverLedger, keepPickedLedger, ledgersContaining, ledgersMayBePartial, matchTypedLedger, needsServerLookup, outsideMouseDownAction } from './typedLedgerMatch';
+import { blurAction, customerProblem, deferredPickStillDue, isTypedOverLedger, keepPickedLedger, ledgersContaining, ledgersMayBePartial, matchTypedLedger, needsServerLookup, outsideMouseDownAction, savedLedgerToFetch, withLedger } from './typedLedgerMatch';
 
 /* #1252: a name typed into the Customer box and not picked. */
 const ledgers = [
@@ -280,5 +280,31 @@ describe('customerProblem once typing dropped the pick', () => {
 
   it('a name that is not saved says so', () => {
     expect(customerProblem('', 'Patel Brothers', page, undefined, false)).toEqual({ kind: 'customer-unsaved', name: 'Patel Brothers' });
+  });
+});
+
+/* #1486: a quotation's customer past the first page of ledgers. */
+describe('savedLedgerToFetch', () => {
+  const page = [{ id: 1 }, { id: 2 }];
+
+  it('asks for the customer that is not in the loaded page', () => {
+    expect(savedLedgerToFetch(true, page, '600')).toBe(600);
+  });
+
+  it('asks for nothing when the customer is in the page, so no extra request is made', () => {
+    expect(savedLedgerToFetch(true, page, '2')).toBeNull();
+  });
+
+  it('waits until the page is loaded, and asks for nothing when no customer is picked', () => {
+    expect(savedLedgerToFetch(false, [], '600')).toBeNull();
+    expect(savedLedgerToFetch(true, page, '')).toBeNull();
+  });
+
+  it('adds the fetched customer to the list once, with withLedger', () => {
+    const fetched = { id: 600, name: 'Zzz Out Of State Traders', gst: '29ABCDE1234F1Z0' };
+    const next = withLedger<{ id: number }>(page, fetched);
+    expect(next.map((l) => l.id)).toEqual([1, 2, 600]);
+    expect(savedLedgerToFetch(true, next, '600')).toBeNull();
+    expect(withLedger(next, fetched)).toBe(next);
   });
 });
