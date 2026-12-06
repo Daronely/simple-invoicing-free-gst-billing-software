@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { afterEach, vi } from 'vitest';
-import { hasSignedInBefore, isSafeNextPath, loginPathWithNext, markSignedInBefore, sanitizeNextPath, signedOutLandingPath } from './nextPath';
+import { hasSignedInBefore, isSafeNextPath, loginPathWithNext, markSignedInBefore, registerPathWithNext, sanitizeNextPath, signedOutLandingPath } from './nextPath';
 
 describe('isSafeNextPath', () => {
   it('accepts an ordinary in-app path', () => {
@@ -116,6 +116,30 @@ describe('loginPathWithNext with a reason', () => {
   it('keeps the reason when next is dropped for the home page or is unsafe', () => {
     expect(loginPathWithNext('/', 'session_expired')).toBe('/login?reason=session_expired');
     expect(loginPathWithNext('//evil.com', 'session_expired')).toBe('/login?reason=session_expired');
+  });
+});
+
+describe('registerPathWithNext', () => {
+  it('encodes the return path so its query survives', () => {
+    expect(registerPathWithNext('/oauth/consent?request_id=7')).toBe(
+      '/register?next=%2Foauth%2Fconsent%3Frequest_id%3D7',
+    );
+  });
+
+  it('round-trips through URLSearchParams', () => {
+    const from = '/invoices-view?invoice_id=12#totals';
+    const search = registerPathWithNext(from).split('?')[1];
+    expect(new URLSearchParams(search).get('next')).toBe(from);
+  });
+
+  it('omits the parameter for the dashboard, where sign-up already lands', () => {
+    expect(registerPathWithNext('/')).toBe('/register');
+  });
+
+  it('omits the parameter rather than carrying an unsafe one', () => {
+    expect(registerPathWithNext('//evil.example')).toBe('/register');
+    expect(registerPathWithNext('https://evil.example')).toBe('/register');
+    expect(registerPathWithNext(null)).toBe('/register');
   });
 });
 

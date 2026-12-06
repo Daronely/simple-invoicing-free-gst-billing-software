@@ -79,4 +79,34 @@ describe('LoginPage sign-up nudge', () => {
     expect(html).toContain('href="/register"');
     expect(html).toContain('Create a free account');
   });
+
+  it('keeps the return path on both Create account links (issue 1503)', () => {
+    const html = render('/login?next=%2Finvoices').replace(/<!-- -->/g, '');
+    expect(html.match(/href="\/register[^"]*"/g)).toEqual([
+      'href="/register?next=%2Finvoices"',
+      'href="/register?next=%2Finvoices"',
+    ]);
+    expect(html).toContain('Create a free account');
+    expect(html).toContain('Create account');
+  });
+
+  it('keeps the whole consent path, encoded, on the way to /register (issue 1503)', () => {
+    const html = render('/login?next=%2Foauth%2Fconsent%3Frequest_id%3D7').replace(/<!-- -->/g, '');
+    expect(html.match(/href="\/register[^"]*"/g)).toEqual([
+      'href="/register?next=%2Foauth%2Fconsent%3Frequest_id%3D7"',
+      'href="/register?next=%2Foauth%2Fconsent%3Frequest_id%3D7"',
+    ]);
+  });
+
+  it('drops an unsafe, empty or / return path from both links (issue 1503)', () => {
+    for (const path of [
+      '/login',
+      '/login?next=%2F',
+      '/login?next=https%3A%2F%2Fevil.example',
+      '/login?next=%2F%2Fevil.example',
+    ]) {
+      const html = render(path).replace(/<!-- -->/g, '');
+      expect(html.match(/href="\/register[^"]*"/g), path).toEqual(['href="/register"', 'href="/register"']);
+    }
+  });
 });

@@ -4,7 +4,7 @@ import { resendVerification } from '../api/auth';
 import { useAuth } from '../context/AuthContext';
 import { useAuthConfig } from '../hooks/useAuthConfig';
 import { authErrorMessage, loginErrorMessage, loginReasonNotice } from '../utils/authFlow';
-import { sanitizeNextPath } from '../utils/nextPath';
+import { registerPathWithNext, sanitizeNextPath } from '../utils/nextPath';
 import AuthLayout from '../components/AuthLayout';
 import OAuthButtons from '../components/OAuthButtons';
 import StatusToasts from '../components/StatusToasts';
@@ -84,7 +84,7 @@ export default function LoginPage() {
         {config.password_signup_enabled || config.providers.length > 0 ? (
           <p className="section-copy">
             New here?{' '}
-            <Link to="/register" style={{ fontWeight: 700, textDecoration: 'underline', color: 'var(--accent)' }}>Create a free account</Link>
+            <Link to={registerPathWithNext(next)} style={{ fontWeight: 700, textDecoration: 'underline', color: 'var(--accent)' }}>Create a free account</Link>
           </p>
         ) : null}
       </div>
@@ -145,7 +145,7 @@ export default function LoginPage() {
         <p className="muted-text" style={{ margin: 0 }}>
           {config.password_reset_enabled ? <Link to="/forgot-password">Forgot password?</Link> : null}
           {config.password_reset_enabled && config.password_signup_enabled ? ' · ' : null}
-          {config.password_signup_enabled ? <Link to="/register">Create account</Link> : null}
+          {config.password_signup_enabled ? <Link to={registerPathWithNext(next)}>Create account</Link> : null}
         </p>
       ) : null}
     </AuthLayout>

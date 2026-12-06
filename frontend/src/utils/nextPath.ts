@@ -69,6 +69,19 @@ export function loginPathWithNext(from: string | null | undefined, reason?: stri
   return query ? `${LOGIN_PATH}?${query}` : LOGIN_PATH;
 }
 
+/**
+ * The /register URL that keeps where the visitor was going, so the Create
+ * account page can hand the page back (its Sign in link and Google button
+ * read `next`). The mirror of `loginPathWithNext` (#1503): the same
+ * validation, and an empty or `/` return path gives plain `/register`.
+ */
+export function registerPathWithNext(next: string | null | undefined): string {
+  const params = new URLSearchParams();
+  if (isSafeNextPath(next) && next !== '/') params.set(NEXT_PARAM, next);
+  const query = params.toString();
+  return query ? `${REGISTER_PATH}?${query}` : REGISTER_PATH;
+}
+
 export const REGISTER_PATH = '/register';
 /** localStorage flag: this browser has held a session at least once. Never cleared on sign-out. */
 export const SIGNED_IN_BEFORE_KEY = 'si_signed_in_before';
@@ -125,12 +138,8 @@ export function signedOutLandingPath({ pathname, search, sessionEnded, signedInB
     if (pathname === '/') {
       return `${REGISTER_PATH}${search}`;
     }
-    const next = `${pathname}${search}`;
-    if (!isSafeNextPath(next)) {
-      return REGISTER_PATH;
-    }
-    const params = new URLSearchParams({ [NEXT_PARAM]: next });
-    return `${REGISTER_PATH}?${params.toString()}`;
+    // Same rule as the sign-in page's Create account links (#1503), built once.
+    return registerPathWithNext(`${pathname}${search}`);
   }
   return loginPathWithNext(`${pathname}${search}`, sessionEnded ? SESSION_EXPIRED_REASON : undefined);
 }

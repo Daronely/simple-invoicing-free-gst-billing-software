@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isSafeNextPath, sanitizeNextPath, loginPathWithNext } from './nextPath';
+import { isSafeNextPath, sanitizeNextPath, loginPathWithNext, registerPathWithNext } from './nextPath';
 
 // Open-redirect cases written independently of nextPath.test.ts, which tests the
 // implementation's own reasoning. `next` is the one value in this app that comes
@@ -34,6 +34,18 @@ describe('nextPath adversarial', () => {
       const got = new URLSearchParams(url.split('?')[1] ?? '').get('next');
       expect(got).toBe(v);
       expect(isSafeNextPath(got)).toBe(true);
+    }
+  });
+  it('registerPathWithNext round-trips the same way, or refuses outright (issue 1503)', () => {
+    for (const v of [...MUST_REJECT, ...MUST_ACCEPT]) {
+      const url = registerPathWithNext(v);
+      const got = new URLSearchParams(url.split('?')[1] ?? '').get('next');
+      if (got === null) {
+        expect(url).toBe('/register');
+        continue;
+      }
+      expect(isSafeNextPath(got)).toBe(true);
+      if (v !== '/') expect(got).toBe(v);
     }
   });
   it('sanitize never yields a non-relative string', () => {
