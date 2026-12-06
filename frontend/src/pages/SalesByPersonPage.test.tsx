@@ -113,7 +113,7 @@ describe('One person’s bills', () => {
     expect(html).not.toContain('<table');
     expect(html).toContain('₹15,340.00 due');
     expect(html).toContain('Bill ₹15,340.00<');
-    expect(html).toContain('Bill ₹6,832.20 · ₹3,416.10 received');
+    expect(html).toContain('Bill ₹6,832.20 · <span class="sales-person-card__nowrap">₹3,416.10 received</span>');
     expect(html).toContain('Paid in full');
     expect(html.match(/>Payment received</g)).toHaveLength(2);
   });
