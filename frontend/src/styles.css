@@ -11985,3 +11985,24 @@ a.ledger-chip:focus-visible {
 .produce-shortfall__actions .button--small {
   min-height: 44px;
 }
+
+/* GSTR-1 scope-bar actions on phones (#1464): at 480px and narrower the
+   Back / Paper / Export buttons wrap onto a second line and grow to fill
+   it, each at least 44px tall, so Export CSV and Export PDF stay on screen
+   with no sideways scroll. Placed at the end of this file so it comes after
+   the .button--small and .paper-picker rules it overrides at this width;
+   the .scope-bar rules themselves are near the top of the file. Desktop
+   (481px and wider) is unchanged. */
+@media (max-width: 480px) {
+  .scope-bar__actions {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .scope-bar__actions .button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .scope-bar__actions .paper-picker__select {
+    min-height: 44px;
+  }
+}
