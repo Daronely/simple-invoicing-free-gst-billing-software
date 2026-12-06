@@ -30,6 +30,7 @@ import {
   Store,
   Tag,
   Truck,
+  Users,
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
@@ -83,6 +84,8 @@ export type NavLeaf = {
   alsoTitles?: { path: string; title: string }[];
   /** One line of copy. Rendered on the settings overview cards. */
   description?: string;
+  /** Hide the link unless the active company has sales persons switched on (`enable_sales_persons`, #1484). */
+  salesPersonsOnly?: boolean;
 };
 
 /** A top-level rail row: either a leaf link, or a section that discloses one. */
@@ -182,6 +185,7 @@ export const PRIMARY_NAV: NavEntry[] = [
       { to: '/gstr3b', label: 'GSTR-3B Worksheet', icon: ClipboardList, shortcutAction: 'go_gstr3b' },
       { to: '/tds', label: 'TDS', icon: Percent },
       { to: '/reports/tcs-collected', label: 'TCS Collected', icon: Percent, tcsOnly: true },
+      { to: '/reports/sales-persons', label: 'Sales by person', icon: Users, salesPersonsOnly: true },
     ],
   },
   {
@@ -361,12 +365,20 @@ export function isNavItemVisible(item: NavLeaf, isAdmin: boolean, canManagePlatf
 }
 
 /** PRIMARY_NAV with unauthorised items — and any section thereby emptied — dropped. */
-export function visiblePrimaryNav(isAdmin: boolean, canManagePlatform = false, tcsEnabled = false): NavEntry[] {
+export function visiblePrimaryNav(
+  isAdmin: boolean,
+  canManagePlatform = false,
+  tcsEnabled = false,
+  salesPersonsEnabled = false,
+): NavEntry[] {
+  // `salesPersonsOnly` works like `tcsOnly`, checked here rather than in isNavItemVisible.
+  const visible = (item: NavLeaf) =>
+    isNavItemVisible(item, isAdmin, canManagePlatform, tcsEnabled) && (!item.salesPersonsOnly || salesPersonsEnabled);
   return PRIMARY_NAV.flatMap<NavEntry>((entry) => {
     if (entry.kind === 'link') {
-      return isNavItemVisible(entry, isAdmin, canManagePlatform, tcsEnabled) ? [entry] : [];
+      return visible(entry) ? [entry] : [];
     }
-    const children = entry.children.filter((item) => isNavItemVisible(item, isAdmin, canManagePlatform, tcsEnabled));
+    const children = entry.children.filter(visible);
     return children.length > 0 ? [{ ...entry, children }] : [];
   });
 }

@@ -70,9 +70,10 @@ class SalesPersonInvoiceRow(BaseModel):
 
 
 class SalesPersonInvoicesOut(BaseModel):
-    sales_person_id: int
-    name: str
-    is_active: bool
+    # All three null on /sales-persons/none/invoices: the bills with no sales person.
+    sales_person_id: int | None = None
+    name: str | None = None
+    is_active: bool | None = None
     date_from: date | None = None
     date_to: date | None = None
     items: list[SalesPersonInvoiceRow]

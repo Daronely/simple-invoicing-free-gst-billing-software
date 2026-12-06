@@ -414,6 +414,27 @@ describe('delivery challans in the navigation', () => {
   });
 });
 
+describe('Sales by person (#1484)', () => {
+  const reportPaths = (salesPersonsEnabled: boolean) =>
+    visiblePrimaryNav(true, false, false, salesPersonsEnabled).flatMap((entry) =>
+      entry.kind === 'link' ? [entry.to] : entry.children.map((child) => child.to),
+    );
+
+  it('is under Reports only while the company has sales persons switched on', () => {
+    expect(reportPaths(false)).not.toContain('/reports/sales-persons');
+    expect(reportPaths(true)).toContain('/reports/sales-persons');
+    expect(pathsOf(false)).not.toContain('/reports/sales-persons');
+    expect(sectionIdForPath('/reports/sales-persons')).toBe('reports');
+    expect(resolveDocumentTitle('/reports/sales-persons')).toBe('Sales by person');
+  });
+
+  it('shows to staff too, like the Invoice Feed', () => {
+    expect(visiblePrimaryNav(false, false, false, true).flatMap((entry) =>
+      entry.kind === 'link' ? [entry.to] : entry.children.map((child) => child.to),
+    )).toContain('/reports/sales-persons');
+  });
+});
+
 describe('sectionHeaderTarget', () => {
   const sections = visiblePrimaryNav(false, false, false).filter((e) => e.kind === 'section');
 

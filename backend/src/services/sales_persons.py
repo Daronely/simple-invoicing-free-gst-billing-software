@@ -176,14 +176,22 @@ def summary_rows(db: Session, company_id: int, date_from: date | None, date_to: 
 def person_invoices(
     db: Session,
     company_id: int,
-    person: SalesPerson,
+    person: SalesPerson | None,
     date_from: date | None,
     date_to: date | None,
     page: int,
     page_size: int,
 ) -> tuple[list[dict], int, dict]:
-    """One page of the person's bills, newest first, and totals over all of them."""
-    query = sales_bills_query(db, company_id, date_from, date_to).filter(Invoice.sales_person_id == person.id)
+    """One page of the person's bills, newest first, and totals over all of them.
+
+    ``person`` None lists the bills with no sales person (#1484): the summary's
+    no-sales-person row, so its "See bills" shows exactly the bills it counts.
+    """
+    query = sales_bills_query(db, company_id, date_from, date_to)
+    if person is None:
+        query = query.filter(Invoice.sales_person_id.is_(None))
+    else:
+        query = query.filter(Invoice.sales_person_id == person.id)
     everything = query.options(load_only(*_TOTAL_COLUMNS), lazyload("*")).all()
     summaries = build_invoice_payment_summaries(db, everything)
     totals = totals_for(everything, summaries)

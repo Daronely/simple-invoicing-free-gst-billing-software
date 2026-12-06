@@ -719,3 +719,53 @@ def test_the_report_queries_do_not_load_the_logo_copy_saved_on_each_bill(client,
             assert all("company_logo_data" in inspect(o).unloaded for o in loaded)
     finally:
         event.remove(Invoice, "load", remember)
+
+
+# ── The bills with no sales person (#1484) ───────────────────────────────────
+
+
+def test_none_lists_exactly_the_bills_the_no_sales_person_row_counts(client, plain_parts):
+    ledger, _ = plain_parts
+    ravi = _person(client, "Ravi")
+    _sale(client, plain_parts, 100, "2026-03-10", ravi["id"])
+    older = _sale(client, plain_parts, 40, "2026-03-11")
+    newer = _sale(client, plain_parts, 60, "2026-03-12")
+    cancelled = _sale(client, plain_parts, 70, "2026-03-12")
+    _ok(client.delete(f"/api/invoices/{cancelled['id']}"))
+    _receipt(client, ledger, [{"invoice_id": older["id"], "allocated_amount": 15}])
+
+    listed = _ok(client.get("/api/sales-persons/none/invoices"))
+    assert (listed["sales_person_id"], listed["name"], listed["is_active"]) == (None, None, None)
+    assert [row["invoice_id"] for row in listed["items"]] == [newer["id"], older["id"]]
+    assert [row["payment_status"] for row in listed["items"]] == ["unpaid", "partial"]
+    assert _figures(listed["totals"]) == _figures(_row(_summary(client), None))
+    assert _figures(listed["totals"]) == {"bills": 2, "billed": 100.0, "credit_notes": 0.0, "received": 15.0, "tds": 0.0, "balance": 85.0}
+
+
+def test_none_takes_the_same_dates_and_pages_as_a_person(client, plain_parts):
+    for index in range(3):
+        _sale(client, plain_parts, 10 * (index + 1), f"2026-03-1{index}")
+
+    in_range = _ok(client.get("/api/sales-persons/none/invoices", params={"date_from": "2026-03-11", "date_to": "2026-03-12"}))
+    assert [row["total_amount"] for row in in_range["items"]] == [30.0, 20.0]
+    second = _ok(client.get("/api/sales-persons/none/invoices", params={"page": 2, "page_size": 2}))
+    assert (second["total"], second["total_pages"], len(second["items"]), second["totals"]["bills"]) == (3, 2, 1, 3)
+    reversed_range = client.get("/api/sales-persons/none/invoices", params={"date_from": "2026-03-12", "date_to": "2026-03-11"})
+    assert reversed_range.status_code == 400
+
+
+def test_none_never_shows_another_companys_bills(client, two_shops, act_as):
+    alice, bob, alpha, beta, parts, alices_person, bobs_person = two_shops
+    ledger, product = parts
+
+    act_as(alice)
+    bill = _ok(client.post("/api/invoices/", headers=iso._headers(alpha), json={
+        "ledger_id": ledger, "voucher_type": "sales",
+        "invoice_date": date.today().isoformat(), "tax_inclusive": False, "apply_round_off": False,
+        "items": [{"product_id": product, "quantity": 1, "unit_price": 100}],
+    }))
+    assert [row["invoice_id"] for row in _ok(client.get("/api/sales-persons/none/invoices", headers=iso._headers(alpha)))["items"]] == [bill["id"]]
+
+    act_as(bob)
+    theirs = _ok(client.get("/api/sales-persons/none/invoices", headers=iso._headers(beta)))
+    assert (theirs["items"], theirs["total"]) == ([], 0)

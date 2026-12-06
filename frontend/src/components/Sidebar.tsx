@@ -11,6 +11,7 @@ import SidebarFYSwitcher from './SidebarFYSwitcher';
 import { SETTINGS_ENTRY, sectionHeaderTarget, sectionIdForPath, visiblePrimaryNav, type NavLeaf } from '../config/navigation';
 import { useAuth } from '../context/AuthContext';
 import { useSidebarStore } from '../store/useSidebarStore';
+import type { SalesPersonsSetting } from '../features/salesPersons/report';
 
 interface SidebarProps {
   isOpen?: boolean;
@@ -38,7 +39,12 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
     retry: false,
   });
   const setupRequired = isCompanySetupRequired(companyQuery.data, companyQuery.error, companyQuery.isLoading);
-  const entries = visiblePrimaryNav(isAdmin, canManagePlatform, companyQuery.data?.enable_tcs === true);
+  const entries = visiblePrimaryNav(
+    isAdmin,
+    canManagePlatform,
+    companyQuery.data?.enable_tcs === true,
+    (companyQuery.data as SalesPersonsSetting | undefined)?.enable_sales_persons === true,
+  );
 
   // Escape-to-close lives in Layout, which owns the drawer state.
 

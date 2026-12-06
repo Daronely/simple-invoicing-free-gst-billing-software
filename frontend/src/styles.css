@@ -11288,6 +11288,143 @@ a.ledger-chip:focus-visible {
   }
 }
 
+/* ── Reports › Sales by person (#1484) ──────────────────────────────── */
+.sales-person-table {
+  min-width: 0;
+}
+
+.sales-person-table tbody tr {
+  cursor: default;
+}
+
+.sales-person-table thead th {
+  position: static;
+  background: transparent;
+}
+
+/* The Dashboard's chips, at table-row size. */
+.sales-person-table .status-chip,
+.sales-person-card .status-chip {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+}
+
+.sales-person-table .sales-person-table__num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sales-person-table__action {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sales-person-table__customer {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sales-person-table__total td {
+  padding: 12px;
+  font-weight: 800;
+  border-top: 2px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.sales-person-report__count {
+  display: none;
+}
+
+/* 44px to tap on touch: the person select, the dates and the range chips. */
+@media (pointer: coarse), (max-width: 720px) {
+  .sales-person-report__scope .select,
+  .sales-person-report__scope .input,
+  .sales-person-report__scope .scope-preset,
+  .sales-person-table .button {
+    min-height: 44px;
+  }
+}
+
+/* A grid item, so its cards may shrink to the phone's width instead of
+   widening the page. */
+.sales-person-report__panel {
+  min-width: 0;
+}
+
+.sales-person-cards {
+  display: grid;
+  gap: 12px;
+}
+
+.sales-person-card {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.sales-person-card--total {
+  border-style: dashed;
+}
+
+.sales-person-card__top,
+.sales-person-card__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sales-person-card__bottom {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  margin-top: 8px;
+}
+
+.sales-person-card__due {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.sales-person-card__name {
+  min-width: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+/* The figures wrap their own lines first; the button drops below only on a
+   very narrow card. */
+.sales-person-card__figures {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .sales-person-report__person {
+    grid-column: 1 / -1;
+  }
+
+  .sales-person-report__count {
+    display: inline;
+  }
+
+  .sales-person-card .button {
+    min-height: 44px;
+    flex-shrink: 0;
+    padding: 9px 12px;
+    font-size: 0.875rem;
+    border-radius: 12px;
+  }
+}
+
 /* Shown by PageErrorBoundary when a page fails to load or render. Sits at the top of the page area. */
 .page-error-card {
   max-width: 480px;

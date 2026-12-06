@@ -97,6 +97,47 @@ def sales_person_summary(
     return SalesPersonSummaryOut(date_from=date_from, date_to=date_to, rows=rows, totals=totals)
 
 
+def _invoices_out(
+    db: Session,
+    company_id: int,
+    person: SalesPerson | None,
+    date_from: date | None,
+    date_to: date | None,
+    page: int,
+    page_size: int,
+) -> SalesPersonInvoicesOut:
+    items, total, totals = person_invoices(db, company_id, person, date_from, date_to, page, page_size)
+    return SalesPersonInvoicesOut(
+        sales_person_id=person.id if person else None,
+        name=person.name if person else None,
+        is_active=person.is_active if person else None,
+        date_from=date_from,
+        date_to=date_to,
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=(total + page_size - 1) // page_size if total > 0 else 1,
+        totals=totals,
+    )
+
+
+# Also before "/{sales_person_id}/invoices", so "none" is never read as an id.
+@router.get("/none/invoices", response_model=SalesPersonInvoicesOut)
+def no_sales_person_invoices(
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
+    page_size: int = Query(20, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """The bills with no sales person: the summary's no-sales-person row (#1484)."""
+    _check_range(date_from, date_to)
+    return _invoices_out(db, active_company.id, None, date_from, date_to, page, page_size)
+
+
 @router.get("/{sales_person_id}/invoices", response_model=SalesPersonInvoicesOut)
 def sales_person_invoices(
     sales_person_id: int,
@@ -113,20 +154,7 @@ def sales_person_invoices(
     person = find_sales_person(db, active_company.id, sales_person_id)
     if person is None:
         raise HTTPException(status_code=404, detail="Sales person not found")
-    items, total, totals = person_invoices(db, active_company.id, person, date_from, date_to, page, page_size)
-    return SalesPersonInvoicesOut(
-        sales_person_id=person.id,
-        name=person.name,
-        is_active=person.is_active,
-        date_from=date_from,
-        date_to=date_to,
-        items=items,
-        total=total,
-        page=page,
-        page_size=page_size,
-        total_pages=(total + page_size - 1) // page_size if total > 0 else 1,
-        totals=totals,
-    )
+    return _invoices_out(db, active_company.id, person, date_from, date_to, page, page_size)
 
 
 @router.post("", response_model=SalesPersonOut, include_in_schema=False)
