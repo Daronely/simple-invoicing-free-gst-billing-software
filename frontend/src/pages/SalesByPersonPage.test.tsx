@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
-import { PersonBillsList, SalesSummaryTable } from './SalesByPersonPage';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import SalesByPersonPage, { PersonBillsList, SalesSummaryTable } from './SalesByPersonPage';
 import type { PersonBill, SalesSummaryRow } from '../features/salesPersons/report';
 
 vi.mock('../store/useAuthStore', () => ({
@@ -9,6 +10,21 @@ vi.mock('../store/useAuthStore', () => ({
     getState: () => ({ token: null, logout: vi.fn() }),
   },
 }));
+
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ companyRole: 'admin', userRole: 'admin' }) }));
+vi.mock('../context/FYContext', () => ({
+  useFY: () => ({ activeFY: { start_date: '2026-04-01', end_date: '2027-03-31' } }),
+}));
+
+function page(search: string) {
+  return renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[`/reports/sales-by-person${search}`]}>
+        <SalesByPersonPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
 
 const row = (id: number | null, name: string | null, active: boolean | null, bills: number, billed: number, received: number): SalesSummaryRow => ({
   sales_person_id: id, name, is_active: active, bills, billed, credit_notes: 0, received, tds: 0, balance: billed - received,
@@ -100,5 +116,32 @@ describe('One person’s bills', () => {
     expect(html).toContain('Bill ₹6,832.20 · ₹3,416.10 received');
     expect(html).toContain('Paid in full');
     expect(html.match(/>Payment received</g)).toHaveLength(2);
+  });
+});
+
+describe('From after To', () => {
+  it('shows a field error under To, with aria-invalid, min and max, and no panel error', () => {
+    const html = page('?from=2026-11-30&to=2026-11-01');
+    expect(html).toContain('Pick a To date on or after the From date.');
+    expect(html).toContain('class="field-error field-error--block"');
+    expect(html).toMatch(/id="sales-report-to"[^>]*aria-invalid="true"/);
+    expect(html).toMatch(/id="sales-report-to"[^>]*min="2026-11-30"/);
+    expect(html).toMatch(/id="sales-report-from"[^>]*max="2026-11-01"/);
+    expect(html).not.toContain('Couldn’t load sales');
+    expect(html).not.toContain('Loading sales');
+  });
+
+  it('shows no error for a good range', () => {
+    const html = page('?from=2026-11-01&to=2026-11-30');
+    expect(html).not.toContain('Pick a To date');
+    expect(html).not.toContain('aria-invalid');
+  });
+});
+
+describe('Phone cards wording', () => {
+  it('keeps "received" with its amount on one line and writes Billed on the Total card', () => {
+    const html = personBills(true);
+    expect(html).toContain('<span class="sales-person-card__nowrap">₹3,416.10 received</span>');
+    expect(html).toContain('Billed ₹29,169.60 · ₹10,413.50 received');
   });
 });

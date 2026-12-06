@@ -27,7 +27,10 @@ import {
   orderSummaryRows,
   parseSalesReportFilters,
   paymentStatusChip,
-  personName,
+  personLabel,
+  isReversedRange,
+  REVERSED_RANGE_MESSAGE,
+  CREDIT_TDS_HINT,
   rangeLabel,
   salesPersonFilterOptions,
   salesReportPresets,
@@ -220,7 +223,7 @@ export function PersonBillsList({
                     {paid ? 'Paid in full' : (
                       <>
                         Bill {money(bill.total_amount)}
-                        {bill.received >= 0.005 ? <>{' · '}{money(bill.received)} received</> : null}
+                        {bill.received >= 0.005 ? <>{' · '}<span className="sales-person-card__nowrap">{money(bill.received)} received</span></> : null}
                       </>
                     )}
                   </span>
@@ -235,7 +238,7 @@ export function PersonBillsList({
             <strong>Total · {plural(totals.bills, 'bill')}</strong>
           </div>
           <span className="sales-person-card__due">{money(totals.balance)} due</span>
-          <span className="table-subtext">Bill {money(totals.billed)} · {money(totals.received)} received</span>
+          <span className="table-subtext">Billed {money(totals.billed)} · {money(totals.received)} received</span>
         </div>
       </div>
     );
@@ -306,6 +309,7 @@ export default function SalesByPersonPage() {
 
   const presets = useMemo(() => salesReportPresets(activeFY), [activeFY]);
   const fyPreset = presets.find((preset) => preset.key === 'fy');
+  const reversed = isReversedRange(range);
   const canRecord = canRecordPayments(companyRole ?? userRole);
 
   // The sidebar's key: one request, and a Settings change shows here too.
@@ -324,12 +328,12 @@ export default function SalesByPersonPage() {
   const summaryQuery = useQuery({
     queryKey: salesReportQueryKeys.summary(range),
     queryFn: () => fetchSalesSummary(range),
-    enabled: enabled && person === 'all',
+    enabled: enabled && !reversed && person === 'all',
   });
   const billsQuery = useQuery({
     queryKey: salesReportQueryKeys.bills(person === 'all' ? 'none' : person, range, page),
     queryFn: () => fetchPersonBills(person === 'all' ? 'none' : person, range, page),
-    enabled: enabled && person !== 'all',
+    enabled: enabled && !reversed && person !== 'all',
     placeholderData: keepPreviousData,
   });
 
@@ -373,12 +377,14 @@ export default function SalesByPersonPage() {
   const loading = companyQuery.isPending || personsQuery.isPending || activeQuery.isPending;
   const failed = Boolean(loadError) && !activeQuery.data;
   const period = rangeLabel(range);
-  const eyebrow = person === 'all' ? period : `${personName(person, persons)} · ${period}`;
+  const eyebrow = person === 'all' ? period : `${personLabel(person, persons)} · ${period}`;
   const title = person === 'all' ? 'Each person’s sales' : billsTitle(person, persons);
   const selectValue = person === 'all' ? 'all' : String(person);
 
   let body: React.ReactNode;
-  if (failed) {
+  if (reversed) {
+    body = null;
+  } else if (failed) {
     body = (
       <EmptyState
         message="Couldn’t load sales. Check your internet and try again."
@@ -405,6 +411,7 @@ export default function SalesByPersonPage() {
           onSeeBills={(target) => setFilters(target, range)}
         />
         <p className="muted-text">{SUMMARY_HINT}</p>
+        {summaryQuery.data.totals.credit_notes > 0 || summaryQuery.data.totals.tds > 0 ? <p className="muted-text">{CREDIT_TDS_HINT}</p> : null}
       </>
     );
   } else if (person !== 'all' && billsQuery.data) {
@@ -412,10 +419,10 @@ export default function SalesByPersonPage() {
     body = data.total === 0 ? (
       <EmptyState
         message={noBillsMessage(person, persons, range)}
-        action={fyPreset ? (
+        action={fyPreset && !(range.fromDate === fyPreset.fromDate && range.toDate === fyPreset.toDate) ? (
           <button
             type="button"
-            className="button button--ghost"
+            className="button button--ghost sales-person-report__fy"
             onClick={() => setFilters(person, { fromDate: fyPreset.fromDate, toDate: fyPreset.toDate })}
           >
             Show this financial year
@@ -443,6 +450,7 @@ export default function SalesByPersonPage() {
           />
         ) : null}
         <p className="muted-text">{PAYMENTS_HINT}</p>
+        {data.totals.credit_notes > 0 || data.totals.tds > 0 ? <p className="muted-text">{CREDIT_TDS_HINT}</p> : null}
       </>
     );
   }
@@ -508,6 +516,7 @@ export default function SalesByPersonPage() {
             className="input"
             type="date"
             value={range.fromDate}
+            max={range.toDate || undefined}
             onChange={(event) => event.target.value && setFilters(person, { ...range, fromDate: event.target.value })}
           />
         </div>
@@ -518,8 +527,16 @@ export default function SalesByPersonPage() {
             className="input"
             type="date"
             value={range.toDate}
+            min={range.fromDate || undefined}
+            aria-invalid={reversed ? true : undefined}
+            aria-describedby={reversed ? 'sales-report-to-error' : undefined}
             onChange={(event) => event.target.value && setFilters(person, { ...range, toDate: event.target.value })}
           />
+          {reversed ? (
+            <span id="sales-report-to-error" className="field-error field-error--block" role="alert">
+              {REVERSED_RANGE_MESSAGE}
+            </span>
+          ) : null}
         </div>
       </ScopeBar>
 

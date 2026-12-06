@@ -215,6 +215,22 @@ export function personName(person: PersonFilter, persons: ReportSalesPerson[]): 
   return found ? found.name : '';
 }
 
+/** The name as the select shows it: `Imran (removed)` for a removed person. */
+export function personLabel(person: PersonFilter, persons: ReportSalesPerson[]): string {
+  if (person === 'none') return NO_SALES_PERSON;
+  const found = persons.find((candidate) => candidate.id === person);
+  if (!found) return '';
+  return found.is_active ? found.name : `${found.name} (removed)`;
+}
+
+/** True when From is after To: the page shows a field error and sends nothing. */
+export function isReversedRange(range: DateRange): boolean {
+  return Boolean(range.fromDate) && Boolean(range.toDate) && range.fromDate > range.toDate;
+}
+
+export const REVERSED_RANGE_MESSAGE = 'Pick a To date on or after the From date.';
+export const CREDIT_TDS_HINT = 'Credit notes and TDS also reduce what is still due.';
+
 /** `Ravi's bills`, or `Bills with no sales person`. */
 export function billsTitle(person: PersonFilter, persons: ReportSalesPerson[]): string {
   if (person === 'none') return 'Bills with no sales person';
@@ -223,6 +239,6 @@ export function billsTitle(person: PersonFilter, persons: ReportSalesPerson[]): 
 
 /** `No bills for Ravi between 1 Nov and 30 Nov.` */
 export function noBillsMessage(person: PersonFilter, persons: ReportSalesPerson[], range: DateRange): string {
-  if (person === 'none') return `No bills without a sales person between ${betweenLabel(range)}.`;
-  return `No bills for ${personName(person, persons)} between ${betweenLabel(range)}.`;
+  if (person === 'none') return `Every bill between ${betweenLabel(range)} has a sales person.`;
+  return `No bills for ${personLabel(person, persons)} between ${betweenLabel(range)}.`;
 }

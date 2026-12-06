@@ -11342,7 +11342,8 @@ a.ledger-chip:focus-visible {
   .sales-person-report__scope .select,
   .sales-person-report__scope .input,
   .sales-person-report__scope .scope-preset,
-  .sales-person-table .button {
+  .sales-person-table .button,
+  .sales-person-report__fy {
     min-height: 44px;
   }
 }
@@ -11382,6 +11383,10 @@ a.ledger-chip:focus-visible {
   flex-wrap: wrap;
   column-gap: 8px;
   margin-top: 8px;
+}
+
+.sales-person-card__nowrap {
+  white-space: nowrap;
 }
 
 .sales-person-card__due {

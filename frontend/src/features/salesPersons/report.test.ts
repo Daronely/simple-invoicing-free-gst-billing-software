@@ -6,7 +6,9 @@ import {
   canRecordPayments,
   defaultSalesRange,
   financialYearOf,
+  isReversedRange,
   noBillsMessage,
+  personLabel,
   orderSummaryRows,
   parseSalesReportFilters,
   paymentStatusChip,
@@ -94,6 +96,20 @@ describe('words', () => {
     const nov = { fromDate: '2026-11-01', toDate: '2026-11-30' };
     expect(noBillsMessage(1, persons, nov)).toBe('No bills for Ravi between 1 Nov and 30 Nov.');
     expect(billsTitle(1, persons)).toBe('Ravi’s bills');
+    expect(noBillsMessage('none', persons, nov)).toBe('Every bill between 1 Nov and 30 Nov has a sales person.');
+  });
+
+  it('marks a removed person in the label but not in the title', () => {
+    const nov = { fromDate: '2026-11-01', toDate: '2026-11-30' };
+    const withRemoved = [...persons, { id: 9, name: 'Imran Sheikh', is_active: false }];
+    expect(personLabel(9, withRemoved)).toBe('Imran Sheikh (removed)');
+    expect(billsTitle(9, withRemoved)).toBe('Imran Sheikh’s bills');
+    expect(noBillsMessage(9, withRemoved, nov)).toBe('No bills for Imran Sheikh (removed) between 1 Nov and 30 Nov.');
+  });
+
+  it('spots a reversed range', () => {
+    expect(isReversedRange({ fromDate: '2026-11-30', toDate: '2026-11-01' })).toBe(true);
+    expect(isReversedRange({ fromDate: '2026-11-01', toDate: '2026-11-01' })).toBe(false);
   });
 
   it('orders the All table: active, removed, then no sales person', () => {
