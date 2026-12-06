@@ -450,3 +450,12 @@ describe('an item put on a line never keeps the old line\'s billed rate', () => 
     expect(page).toContain('? linePickedWith(item, product, byPage)');
   });
 });
+
+/* #1505: Edit on a quotation or proforma keeps each line's quoted rate. */
+describe('the quotation edit keeps the quoted rate', () => {
+  it('shows the note without a button on a quotation, and sends no rate on Update quotation', () => {
+    expect(page).toContain('onUseCurrent={isQuote ? undefined : () => applyCurrentRate(item.id)}');
+    expect(page).toContain('items: linesToSave(items).map(formItemToQuotationLine),');
+    expect(page).not.toMatch(/formItemToQuotationLine[^\n]*gst_rate/);
+  });
+});

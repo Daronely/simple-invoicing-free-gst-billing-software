@@ -23,4 +23,15 @@ describe('BilledRateNote', () => {
     expect(html).toContain('<span>Billed at 2.5% GST. The item is now 5%.</span>');
     expect(html).toContain('>Use 5%</button>');
   });
+
+  /* #1505: a quotation has no button, the server keeps the quoted rate. */
+  it('on a quotation says to make a new quotation and has no button', () => {
+    const html = renderToStaticMarkup(<BilledRateNote boxId="invoice-product-1" billed={18} current={28} />);
+    expect(html).toBe(
+      '<p id="invoice-product-1-rate" class="field-hint line-item__error line-item__error--rich line-item__error--rate" role="status">'
+      + '<span>Quoted at 18% GST. The item is now 28%. To quote at 28%, make a new quotation.</span>'
+      + '</p>',
+    );
+    expect(html).not.toContain('<button');
+  });
 });

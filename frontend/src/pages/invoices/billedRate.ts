@@ -40,8 +40,16 @@ export function billedRateChange(line: RatedLine, product: RatedProduct | null |
   return { billed: line.savedGstRate, current };
 }
 
-/** "Billed at 12% GST. The item is now 18%." */
-export function billedRateNote({ billed, current }: { billed: number; current: number }): string {
+/**
+ * "Billed at 12% GST. The item is now 18%." For a quotation or proforma being
+ * edited (#1505): "Quoted at 18% GST. The item is now 28%. To quote at 28%, make
+ * a new quotation." There is no button there: the server keeps the quoted rate
+ * of every old line and the quotation API takes no rate per line (#1482).
+ */
+export function billedRateNote({ billed, current }: { billed: number; current: number }, document: 'bill' | 'quotation' = 'bill'): string {
+  if (document === 'quotation') {
+    return `Quoted at ${lineGstRate(billed)} GST. The item is now ${lineGstRate(current)}. To quote at ${lineGstRate(current)}, make a new quotation.`;
+  }
   return `Billed at ${lineGstRate(billed)} GST. The item is now ${lineGstRate(current)}.`;
 }
 

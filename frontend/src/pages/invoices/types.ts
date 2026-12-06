@@ -33,8 +33,9 @@ export type InvoiceFormItem = {
   droppedPick?: DroppedPick;
   /**
    * The GST rate this line was billed at, on a line of a saved sales or
-   * purchase bill being edited (#1390). The line is priced at it until "Use 18%"
-   * or another item is picked. Never set on a new bill, a new line, or a quotation.
+   * purchase bill being edited (#1390), or quoted at, on a saved quotation or
+   * proforma (#1505). The line is priced at it until "Use 18%" (bills only) or
+   * another item is picked. Never set on a new document or a new line.
    */
   savedGstRate?: number;
 };

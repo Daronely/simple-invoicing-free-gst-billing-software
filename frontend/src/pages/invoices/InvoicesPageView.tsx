@@ -2855,7 +2855,7 @@ export default function InvoicesPage() {
                       </div>
                       {lineError('product')}
                       {rateChange ? (
-                        <BilledRateNote boxId={itemBoxId} billed={rateChange.billed} current={rateChange.current} onUseCurrent={() => applyCurrentRate(item.id)} />
+                        <BilledRateNote boxId={itemBoxId} billed={rateChange.billed} current={rateChange.current} onUseCurrent={isQuote ? undefined : () => applyCurrentRate(item.id)} />
                       ) : null}
 
                       <div className="field composer-line__qty">

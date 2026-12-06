@@ -13,6 +13,8 @@ import {
   quotationToFormItems,
 } from './quotationDraft';
 import type { QuotationItem } from '../types/api';
+import { billedRateChange, lineGstRateFor } from '../pages/invoices/billedRate';
+import { computeInvoiceTotals } from './invoiceTotals';
 
 const line: QuotationItem = {
   id: 9,
@@ -140,7 +142,33 @@ describe('form items', () => {
       discount_value: '10',
       serials: [],
       autoFilled: false,
+      savedGstRate: 18,
     });
+  });
+
+  /* #1505: the quotation was made at 18%; the item is at 28% now. */
+  it('keeps each line at the GST rate it was quoted at, so Edit shows the saved total', () => {
+    const quoted = { ...line, unit_price: 1000, gst_rate: 18 };
+    const towel = { ...line, id: 10, product_id: 6, quantity: 2, unit_price: 250, gst_rate: 5, discount_type: null, discount_value: null };
+    const items = quotationToFormItems({ items: [quoted, towel] });
+    expect(items.map((item) => item.savedGstRate)).toEqual([18, 5]);
+    const now: Record<string, { gst_rate: number }> = { '5': { gst_rate: 28 }, '6': { gst_rate: 5 } };
+    const lines = items.map((item) => ({ quantity: Number(item.quantity), unitPrice: Number(item.unit_price), gstRate: lineGstRateFor(item, now[item.productId]) }));
+    expect(lines.map((l) => l.gstRate)).toEqual([18, 5]);
+    expect(computeInvoiceTotals([lines[1], { ...lines[0], quantity: 1 }], { taxInclusive: false, applyRoundOff: false, interstateSupply: false }).total).toBe(1705);
+    expect(billedRateChange(items[0], now['5'])).toEqual({ billed: 18, current: 28 });
+    expect(billedRateChange(items[1], now['6'])).toBeNull();
+  });
+
+  it('keeps a quoted 0% line, and drops a rate that is no GST slab so the item rate applies', () => {
+    const [nil, odd] = quotationToFormItems({ items: [{ ...line, gst_rate: 0 }, { ...line, gst_rate: 15 }] });
+    expect(nil.savedGstRate).toBe(0);
+    expect(odd.savedGstRate).toBeUndefined();
+  });
+
+  it('gives a conversion no saved rate: it uses the current rates', () => {
+    const items = conversionDraftToFormItems({ items: [{ product_id: 5, quantity: 2, unit_price: 100 }] });
+    expect(items[0].savedGstRate).toBeUndefined();
   });
 
   it('starts a conversion with no serials, whatever the draft says', () => {

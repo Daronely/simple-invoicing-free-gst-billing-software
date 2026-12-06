@@ -8,6 +8,7 @@ import type {
   QuotationFields,
 } from '../types/api';
 import type { InvoiceFormItem } from '../pages/invoices/types';
+import { savedLineGstRate } from '../pages/invoices/billedRate';
 import { toIsoDate } from './dateRanges';
 import type { InvoiceComposerPrefs } from './invoiceComposerPrefs';
 import type { DueDateMode } from './invoiceDueDate';
@@ -70,9 +71,14 @@ function toFormItem(
   };
 }
 
+/**
+ * A saved quotation or proforma opened for Edit. Each line keeps the GST rate it
+ * was quoted at (#1505), as the server does on save (#1482), so the screen total
+ * is the saved total. A line quoted at a rate that is no GST slab takes the item's.
+ */
 export function quotationToFormItems(quotation: Pick<Quotation, 'items'>): InvoiceFormItem[] {
-  return quotation.items.map((line, index) =>
-    toFormItem(
+  return quotation.items.map((line, index) => ({
+    ...toFormItem(
       {
         product_id: line.product_id,
         quantity: line.quantity,
@@ -83,7 +89,8 @@ export function quotationToFormItems(quotation: Pick<Quotation, 'items'>): Invoi
       },
       index,
     ),
-  );
+    savedGstRate: savedLineGstRate(line.gst_rate, 'sales'),
+  }));
 }
 
 export function conversionDraftToFormItems(invoice: Pick<InvoiceCreate, 'items'>): InvoiceFormItem[] {
