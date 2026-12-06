@@ -590,6 +590,46 @@ class TestListingRoutes:
         rows = client.get("/api/marketplace/listings", headers=headers_for(company)).json()
         assert [r["status"] for r in rows] == ["withdrawn"]
 
+    def test_publish_paths_lock_the_listing_row(
+        self, client, db_session, fake, monkeypatch
+    ):
+        """Two simultaneous retries must not both publish the same draft.
+
+        The test DB is SQLite, which ignores FOR UPDATE, so this checks that
+        both routes ask for the lock on the MarketplaceListing query rather
+        than racing two sessions."""
+        from sqlalchemy.orm import Query
+
+        locked = []
+        original = Query.with_for_update
+
+        def spy(self, *args, **kwargs):
+            locked.extend(d.get("entity") for d in self.column_descriptions)
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(Query, "with_for_update", spy)
+
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        restore = self._fail_next_publish(monkeypatch)
+        payload = {"product_id": product.id, "asking_price": 125.0}
+        client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        )
+        restore()
+        assert locked.count(MarketplaceListing) == 1  # POST's existing lookup
+
+        listing_id = client.get(
+            "/api/marketplace/listings", headers=headers_for(company)
+        ).json()[0]["id"]
+        patched = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"title": "Locked edit"},
+            headers=headers_for(company),
+        )
+        assert patched.status_code == 200
+        assert locked.count(MarketplaceListing) == 2  # plus PATCH's lookup
+
     def test_listing_another_companys_product_is_a_404(self, client, db_session, fake):
         company = self._connected(client, db_session, "Acme", GST_A)
         other = make_company(db_session, name="Other", gst=GST_B)

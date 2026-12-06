@@ -391,12 +391,15 @@ def create_listing(
         raise HTTPException(status_code=404, detail="Product not found")
 
     # One row per company+product (unique index), whatever its status.
+    # Lock the row: two simultaneous retries would otherwise both see an unsent
+    # draft and both publish it. The second waits here, then sees the remote id.
     existing = (
         db.query(MarketplaceListing)
         .filter(
             MarketplaceListing.company_id == active_company.id,
             MarketplaceListing.product_id == product.id,
         )
+        .with_for_update()
         .first()
     )
     if existing is not None and existing.status == "withdrawn":
@@ -453,12 +456,16 @@ def patch_listing(
     active_company: CompanyProfile = Depends(get_active_company),
 ):
     connection = _require_connection(db, active_company.id)
+    # Lock the row: update_listing may publish an unsent draft, and two
+    # simultaneous requests must not both do that. The second waits, then sees
+    # the remote id and takes the ordinary update path.
     listing = (
         db.query(MarketplaceListing)
         .filter(
             MarketplaceListing.id == listing_id,
             MarketplaceListing.company_id == active_company.id,
         )
+        .with_for_update()
         .first()
     )
     if listing is None:
