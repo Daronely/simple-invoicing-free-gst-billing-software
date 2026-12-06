@@ -26,12 +26,18 @@ describe('BilledRateNote', () => {
 
   /* #1505: a quotation has no button, the server keeps the quoted rate. */
   it('on a quotation says to make a new quotation and has no button', () => {
-    const html = renderToStaticMarkup(<BilledRateNote boxId="invoice-product-1" billed={18} current={28} />);
+    const html = renderToStaticMarkup(<BilledRateNote boxId="invoice-product-1" billed={18} current={28} document="quotation" />);
     expect(html).toBe(
       '<p id="invoice-product-1-rate" class="field-hint line-item__error line-item__error--rich line-item__error--rate" role="status">'
       + '<span>Quoted at 18% GST. The item is now 28%. To quote at 28%, make a new quotation.</span>'
       + '</p>',
     );
+    expect(html).not.toContain('<button');
+  });
+
+  it('on a proforma ends with make a new proforma invoice and has no button', () => {
+    const html = renderToStaticMarkup(<BilledRateNote boxId="invoice-product-1" billed={18} current={28} document="proforma" />);
+    expect(html).toContain('<span>Quoted at 18% GST. The item is now 28%. To quote at 28%, make a new proforma invoice.</span>');
     expect(html).not.toContain('<button');
   });
 });

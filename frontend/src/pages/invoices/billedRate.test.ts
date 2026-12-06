@@ -70,6 +70,10 @@ describe('billedRateNote for a quotation (#1505)', () => {
     expect(billedRateNote({ billed: 2.5, current: 5 }, 'quotation')).toBe('Quoted at 2.5% GST. The item is now 5%. To quote at 5%, make a new quotation.');
   });
 
+  it('says make a new proforma invoice on a proforma', () => {
+    expect(billedRateNote({ billed: 18, current: 28 }, 'proforma')).toBe('Quoted at 18% GST. The item is now 28%. To quote at 28%, make a new proforma invoice.');
+  });
+
   it('leaves the bill note as it was', () => {
     expect(billedRateNote({ billed: 12, current: 18 })).toBe('Billed at 12% GST. The item is now 18%.');
   });
