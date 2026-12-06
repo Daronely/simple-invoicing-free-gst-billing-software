@@ -10,6 +10,7 @@ import StatusToasts from '../components/StatusToasts';
 import { useAuthStore } from '../store/useAuthStore';
 import { useFYStore } from '../store/useFYStore';
 import { useFirstInvoiceTourStore } from '../store/useFirstInvoiceTourStore';
+import { stripTermMarker } from '../utils/termMarker';
 import { canStartTour, INVOICE_PATH } from '../features/firstInvoiceTour/tourSteps';
 import { useFY } from '../context/FYContext';
 import { PAPER_LABELS } from '../utils/paper';
@@ -343,10 +344,11 @@ function TermsAndConditionsCard({ companyId }: { companyId: number }) {
       {success && <p style={{ color: 'var(--color-success)', fontSize: '0.875rem', marginBottom: '8px' }}>{success}</p>}
 
       {/* Add new term */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
         <input
           className="input"
           aria-label="New invoice term"
+          aria-describedby="new-term-hint"
           value={newTermContent}
           onChange={(e) => setNewTermContent(e.target.value)}
           placeholder="Add a new term..."
@@ -361,6 +363,9 @@ function TermsAndConditionsCard({ companyId }: { companyId: number }) {
           Add
         </button>
       </div>
+      <p className="field-hint" id="new-term-hint" style={{ marginTop: 0, marginBottom: '16px', fontSize: '0.82rem' }}>
+        Type only the words. Numbers are added for you.
+      </p>
 
       {/* Existing terms list */}
       {terms.length === 0 ? (
@@ -392,7 +397,7 @@ function TermsAndConditionsCard({ companyId }: { companyId: number }) {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                   <div style={{ flex: 1 }}>
                     <span style={{ fontWeight: 600, fontSize: '0.875rem', marginRight: '8px' }}>{term.serial_number}.</span>
-                    <span style={{ fontSize: '0.875rem' }}>{term.content}</span>
+                    <span style={{ fontSize: '0.875rem' }}>{stripTermMarker(term.content)}</span>
                   </div>
                   <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
                     <button className="button button--secondary" style={{ padding: '2px 10px', fontSize: '0.8rem' }} onClick={() => startEdit(term)}>
