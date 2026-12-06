@@ -76,8 +76,12 @@ describe('CreateInvoiceModal last-bill wiring (issue 1524)', () => {
   });
 
   test('the prefill is not an edit: an untouched window does not warn about unsaved changes', () => {
-    expect(source).toMatch(/setPristineSnapshot\(\(cur\) => \(cur !== null && cur === pristineAtLoadRef\.current \? null : cur\)\)/);
+    expect(source).toMatch(
+      /shouldRetakePristine\(cur, pristineAtLoadRef\.current, draftSnapshotRef\.current\) \? null : cur/,
+    );
     expect(source).toMatch(/pristineAtLoadRef\.current = draftSnapshot;/);
+    // The draft as it stands now, so an answer landing after a keystroke is not taken for an untouched form.
+    expect(source).toMatch(/draftSnapshotRef\.current = draftSnapshot;/);
   });
 
   test('the prefilled state is what the saved payload carries, for sales only', () => {

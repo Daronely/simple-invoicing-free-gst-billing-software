@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { invoiceDraftSnapshot, type InvoiceDraft, type InvoiceDraftItem } from './invoiceDraft';
+import { invoiceDraftSnapshot, shouldRetakePristine, type InvoiceDraft, type InvoiceDraftItem } from './invoiceDraft';
 
 function item(overrides: Partial<InvoiceDraftItem> = {}): InvoiceDraftItem {
   return {
@@ -91,5 +91,32 @@ describe('invoiceDraftSnapshot', () => {
     const a = item({ productId: '7' });
     const b = item({ id: 2, productId: '8' });
     expect(invoiceDraftSnapshot(draft({ items: [a, b] }))).not.toBe(invoiceDraftSnapshot(draft({ items: [b, a] })));
+  });
+});
+
+describe('shouldRetakePristine', () => {
+  const atLoad = invoiceDraftSnapshot(draft());
+
+  test('an untouched form retakes the snapshot, so a prefill is not an edit', () => {
+    expect(shouldRetakePristine(atLoad, atLoad, atLoad)).toBe(true);
+  });
+
+  test('a form the user has typed into keeps its pristine snapshot', () => {
+    const typed = invoiceDraftSnapshot(draft({ referenceNotes: 'half-typed note' }));
+    expect(shouldRetakePristine(atLoad, atLoad, typed)).toBe(false);
+  });
+
+  test('a typed quantity is an edit too, not just a text field', () => {
+    const typed = invoiceDraftSnapshot(draft({ items: [item({ quantity: '3' })] }));
+    expect(shouldRetakePristine(atLoad, atLoad, typed)).toBe(false);
+  });
+
+  test('a snapshot already retaken, or not taken yet, is left alone', () => {
+    expect(shouldRetakePristine(null, atLoad, atLoad)).toBe(false);
+    expect(shouldRetakePristine(atLoad, null, atLoad)).toBe(false);
+  });
+
+  test('a draft that has not been loaded yet does not retake', () => {
+    expect(shouldRetakePristine(atLoad, atLoad, null)).toBe(false);
   });
 });

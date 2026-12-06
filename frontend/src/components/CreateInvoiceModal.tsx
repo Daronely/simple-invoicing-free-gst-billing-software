@@ -17,7 +17,7 @@ import { formatInvoiceDateLabel, resolveDueDate, type DueDateMode } from '../uti
 import { formatInvoiceTaxBreakdown, isInterstateSupply } from '../utils/invoiceTax';
 import { LAST_BILL_PLACE_OF_SUPPLY_HINT, isInterstatePlaceOfSupply, lastPlaceOfSupplyLookups, looksUpLastPlaceOfSupply, resolvePlaceOfSupply, showsLastBillHint, type PlaceOfSupplyChoice } from '../utils/gstStates';
 import PlaceOfSupplyField from './PlaceOfSupplyField';
-import { invoiceDraftSnapshot } from '../utils/invoiceDraft';
+import { invoiceDraftSnapshot, shouldRetakePristine } from '../utils/invoiceDraft';
 import ProductCombobox from './ProductCombobox';
 import LedgerCombobox from './LedgerCombobox';
 import { withLedger } from '../utils/typedLedgerMatch';
@@ -161,8 +161,11 @@ export default function CreateInvoiceModal({
         setLastBillPlace(choice);
         /* The prefill is not an edit: on a form still the loaded one, retake the
            pristine snapshot so the untouched window does not warn about unsaved
-           changes (and does not flag the tab as holding one, #1313). */
-        setPristineSnapshot((cur) => (cur !== null && cur === pristineAtLoadRef.current ? null : cur));
+           changes (and does not flag the tab as holding one, #1313). A form the
+           user has typed into keeps it, so the retake cannot hide a real edit. */
+        setPristineSnapshot((cur) =>
+          shouldRetakePristine(cur, pristineAtLoadRef.current, draftSnapshotRef.current) ? null : cur,
+        );
       },
     });
     return () => lookups.cancel();
@@ -342,6 +345,12 @@ export default function CreateInvoiceModal({
   // The pristine form is the one the load leaves behind, with the first ledger
   // and product already filled in, so those defaults don't count as edits.
   const pristineAtLoadRef = useRef<string | null>(null);
+  // The form as it stands now, so a prefill landing mid-edit can tell whether
+  // it is still looking at the loaded one.
+  const draftSnapshotRef = useRef<string | null>(null);
+  useEffect(() => {
+    draftSnapshotRef.current = draftSnapshot;
+  }, [draftSnapshot]);
   useEffect(() => {
     if (!loading && pristineSnapshot === null) {
       // Kept apart so a late last-bill prefill can tell an untouched form from an edited one.

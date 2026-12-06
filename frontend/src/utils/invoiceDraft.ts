@@ -36,6 +36,25 @@ export type InvoiceDraft = {
   items: InvoiceDraftItem[];
 };
 
+/**
+ * Whether a prefill that lands after the form has loaded may retake the
+ * pristine snapshot.
+ *
+ * The prefill is not an edit, so an untouched form retakes the snapshot and
+ * the window stops warning about a bill nobody typed (the tab stops flagging
+ * an unsaved bill, #1313). The snapshot is only pristine while the draft still
+ * equals the one taken at load: once the user has typed, a snapshot that is
+ * still the load one says nothing about the form, and retaking it there would
+ * hide a real unsaved edit.
+ */
+export function shouldRetakePristine(
+  pristine: string | null,
+  atLoad: string | null,
+  current: string | null,
+): boolean {
+  return pristine !== null && atLoad !== null && pristine === atLoad && current === atLoad;
+}
+
 /** A string that is equal for two drafts exactly when discarding one loses nothing the other has. */
 export function invoiceDraftSnapshot(draft: InvoiceDraft): string {
   return JSON.stringify({
