@@ -28,6 +28,8 @@ export default function InvoiceDesignPreview({ choice, onClose, onSuccess, onErr
     params,
     errorMessage: 'Unable to load the sample bill preview',
     onError,
+    // Where focus lands when a "Try again" finally loads the PDF (#1485).
+    downloadButtonTitle: 'Download sample bill PDF',
   });
 
   const { busy: downloading, download: handleDownload } = usePdfDownload({

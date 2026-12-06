@@ -46,6 +46,8 @@ export default function StatementPreview({ ledger, statement, company, currencyC
     params: { from_date: statement.from_date, to_date: statement.to_date, paper: requestPaper },
     errorMessage: 'Unable to load statement PDF preview',
     onError,
+    // Where focus lands when a "Try again" finally loads the PDF (#1485).
+    downloadButtonTitle: 'Download statement PDF',
   });
 
   const handleDownloadPdf = async () => {
