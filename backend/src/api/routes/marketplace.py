@@ -390,19 +390,32 @@ def create_listing(
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
 
+    # One row per company+product (unique index), whatever its status.
     existing = (
         db.query(MarketplaceListing)
         .filter(
             MarketplaceListing.company_id == active_company.id,
             MarketplaceListing.product_id == product.id,
-            MarketplaceListing.status != "withdrawn",
         )
         .first()
     )
-    if existing is not None:
+    if existing is not None and existing.status == "withdrawn":
+        # The guide says withdrawing is final, and the row has to stay for
+        # orders that reference it, so a clear 409 instead of an IntegrityError.
+        raise HTTPException(
+            status_code=409,
+            detail="This product's listing was withdrawn and cannot be published again",
+        )
+    if existing is not None and not listings_service.is_unpublished_draft(existing):
         raise HTTPException(status_code=409, detail="This product is already listed")
 
-    listing = listings_service.build_listing(db, connection, product, payload)
+    if existing is not None:
+        # An earlier publish failed and left a draft the marketplace never saw:
+        # send it now with what the user just entered.
+        listing = existing
+        listings_service.apply_create_fields(listing, product, payload)
+    else:
+        listing = listings_service.build_listing(db, connection, product, payload)
     available = (
         Decimal(str(payload.available_quantity))
         if payload.available_quantity is not None

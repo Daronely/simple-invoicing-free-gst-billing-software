@@ -446,6 +446,150 @@ class TestListingRoutes:
         )
         assert second.status_code == 409
 
+    def _fail_next_publish(self, monkeypatch):
+        """Make the marketplace answer 503 to create_listing until restored."""
+        original = client_module.MarketplaceClient.create_listing
+
+        def down(self, payload):
+            raise client_module.MarketplaceUnavailable(
+                "marketplace unavailable", code="unavailable", status_code=503
+            )
+
+        monkeypatch.setattr(client_module.MarketplaceClient, "create_listing", down)
+        return lambda: monkeypatch.setattr(
+            client_module.MarketplaceClient, "create_listing", original
+        )
+
+    def test_retry_after_a_failed_publish_publishes(
+        self, client, db_session, fake, monkeypatch
+    ):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        payload = {"product_id": product.id, "asking_price": 125.0}
+        restore = self._fail_next_publish(monkeypatch)
+
+        failed = client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        )
+        assert failed.status_code == 502
+        assert fake.listings == {}
+
+        restore()
+        retried = client.post(
+            "/api/marketplace/listings",
+            json={**payload, "asking_price": 140.0},
+            headers=headers_for(company),
+        )
+        assert retried.status_code == 201
+        body = retried.json()
+        assert body["status"] == "active"
+        assert body["remote_listing_id"].startswith("lst_")
+        assert body["asking_price"] == "140.00"
+        assert body["last_error"] is None
+        assert len(fake.listings) == 1
+        rows = client.get("/api/marketplace/listings", headers=headers_for(company)).json()
+        assert len(rows) == 1
+
+        # Once published, listing it again is still a 409.
+        again = client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        )
+        assert again.status_code == 409
+
+    def test_patch_active_on_an_unsent_draft_does_not_fake_success(
+        self, client, db_session, fake, monkeypatch
+    ):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        restore = self._fail_next_publish(monkeypatch)
+        client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125.0},
+            headers=headers_for(company),
+        )
+        listing_id = client.get(
+            "/api/marketplace/listings", headers=headers_for(company)
+        ).json()[0]["id"]
+
+        # Still down: not reported as active, and the failure is surfaced.
+        still_down = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"status": "active"},
+            headers=headers_for(company),
+        )
+        assert still_down.status_code == 502
+        row = client.get("/api/marketplace/listings", headers=headers_for(company)).json()[0]
+        assert row["status"] == "draft"
+        assert row["remote_listing_id"] is None
+
+        # Pausing something that was never published is refused.
+        paused = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"status": "paused"},
+            headers=headers_for(company),
+        )
+        assert paused.status_code == 409
+
+        # Back up: saving the draft (here with status active) publishes it.
+        restore()
+        ok = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"status": "active", "asking_price": 99.0},
+            headers=headers_for(company),
+        )
+        assert ok.status_code == 200
+        assert ok.json()["status"] == "active"
+        assert ok.json()["remote_listing_id"].startswith("lst_")
+        assert len(fake.listings) == 1
+
+    def test_edit_without_status_publishes_an_unsent_draft(
+        self, client, db_session, fake, monkeypatch
+    ):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        restore = self._fail_next_publish(monkeypatch)
+        client.post(
+            "/api/marketplace/listings",
+            json={"product_id": product.id, "asking_price": 125.0},
+            headers=headers_for(company),
+        )
+        listing_id = client.get(
+            "/api/marketplace/listings", headers=headers_for(company)
+        ).json()[0]["id"]
+        restore()
+        edited = client.patch(
+            f"/api/marketplace/listings/{listing_id}",
+            json={"title": "Better title"},
+            headers=headers_for(company),
+        )
+        assert edited.status_code == 200
+        assert edited.json()["status"] == "active"
+        assert edited.json()["title"] == "Better title"
+        assert len(fake.listings) == 1
+
+    def test_listing_a_withdrawn_product_again_is_a_clear_409(
+        self, client, db_session, fake
+    ):
+        company = self._connected(client, db_session, "Acme", GST_A)
+        product = make_product(db_session, company.id)
+        payload = {"product_id": product.id, "asking_price": 125.0}
+        created = client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        ).json()
+        client.delete(
+            f"/api/marketplace/listings/{created['id']}", headers=headers_for(company)
+        )
+
+        again = client.post(
+            "/api/marketplace/listings", json=payload, headers=headers_for(company)
+        )
+        assert again.status_code == 409
+        assert "withdrawn" in again.json()["detail"]
+        # The withdrawn row is untouched and nothing new reached the marketplace.
+        assert len(fake.listings) == 1
+        rows = client.get("/api/marketplace/listings", headers=headers_for(company)).json()
+        assert [r["status"] for r in rows] == ["withdrawn"]
+
     def test_listing_another_companys_product_is_a_404(self, client, db_session, fake):
         company = self._connected(client, db_session, "Acme", GST_A)
         other = make_company(db_session, name="Other", gst=GST_B)

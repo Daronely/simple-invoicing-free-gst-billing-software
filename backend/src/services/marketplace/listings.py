@@ -18,7 +18,11 @@ from src.db.tenant_context import set_tenant_context
 from src.models.inventory import Inventory
 from src.models.marketplace import MarketplaceConnection, MarketplaceListing
 from src.models.product import Product
-from src.services.marketplace.client import MarketplaceError, client_for_connection
+from src.services.marketplace.client import (
+    MarketplaceConflict,
+    MarketplaceError,
+    client_for_connection,
+)
 from src.services.company_access import company_scope
 
 logger = logging.getLogger(__name__)
@@ -62,6 +66,38 @@ def _wire_payload(listing: MarketplaceListing, available: Decimal | None) -> dic
     return payload
 
 
+def apply_create_fields(listing: MarketplaceListing, product: Product, payload) -> None:
+    """Fill a listing from a product plus the user's overrides.
+
+    Used for a new row and for a retry over an unpublished draft, so a retry
+    sends what the user just typed, not what the failed attempt stored.
+    """
+    listing.title = (payload.title or product.name)[:255]
+    listing.description = payload.description or product.description
+    listing.asking_price = Decimal(str(payload.asking_price))
+    listing.currency_code = "INR"
+    listing.gst_rate = Decimal(str(product.gst_rate or 0))
+    listing.hsn_sac = product.hsn_sac
+    listing.unit = product.unit or "Pieces"
+    listing.allow_decimal = bool(product.allow_decimal)
+    listing.min_order_quantity = (
+        Decimal(str(payload.min_order_quantity))
+        if payload.min_order_quantity is not None
+        else None
+    )
+    listing.max_order_quantity = (
+        Decimal(str(payload.max_order_quantity))
+        if payload.max_order_quantity is not None
+        else None
+    )
+    listing.listing_type = payload.listing_type or "buy_now"
+
+
+def is_unpublished_draft(listing: MarketplaceListing) -> bool:
+    """A draft the marketplace never accepted (publish failed or was cut short)."""
+    return listing.status == "draft" and not listing.remote_listing_id
+
+
 def build_listing(
     db: Session,
     connection: MarketplaceConnection,
@@ -76,27 +112,9 @@ def build_listing(
     listing = MarketplaceListing(
         company_id=connection.company_id,
         product_id=product.id,
-        title=(payload.title or product.name)[:255],
-        description=payload.description or product.description,
-        asking_price=Decimal(str(payload.asking_price)),
-        currency_code="INR",
-        gst_rate=Decimal(str(product.gst_rate or 0)),
-        hsn_sac=product.hsn_sac,
-        unit=product.unit or "Pieces",
-        allow_decimal=bool(product.allow_decimal),
-        min_order_quantity=(
-            Decimal(str(payload.min_order_quantity))
-            if payload.min_order_quantity is not None
-            else None
-        ),
-        max_order_quantity=(
-            Decimal(str(payload.max_order_quantity))
-            if payload.max_order_quantity is not None
-            else None
-        ),
-        listing_type=payload.listing_type or "buy_now",
         status="draft",
     )
+    apply_create_fields(listing, product, payload)
     db.add(listing)
     db.flush()
     return listing
@@ -156,6 +174,25 @@ def update_listing(
     if payload.available_quantity is not None:
         listing.available_quantity_published = Decimal(str(payload.available_quantity))
         changes["available_quantity"] = str(listing.available_quantity_published)
+    if is_unpublished_draft(listing):
+        # Nothing exists on the marketplace yet, so there is nothing to update
+        # and "active"/"paused" would be a lie. Saving a draft sends it.
+        if payload.status == "paused":
+            db.commit()
+            raise MarketplaceConflict(
+                "This listing was never published. Save it to publish first.",
+                code="listing_not_published",
+                status_code=409,
+            )
+        available = (
+            Decimal(str(payload.available_quantity))
+            if payload.available_quantity is not None
+            else None
+        )
+        return publish_listing(
+            db, connection, listing, client, available_quantity=available
+        )
+
     if payload.status is not None:
         listing.status = payload.status
         changes["status"] = payload.status
