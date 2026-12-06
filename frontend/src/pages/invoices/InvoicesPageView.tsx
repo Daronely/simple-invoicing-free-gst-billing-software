@@ -103,6 +103,7 @@ import { LineDetailsToggle, MORE_OPTIONS_ID, MoreOptionsToggle, PlaceOfSupplyLin
 import { FieldError, useFormFieldErrors } from '../../hooks/useFormFieldErrors';
 import { matchTypedItem, type TypedItemMatch } from '../../components/typedItemMatch';
 import { runAfterPress, pressInProgress } from './afterPointerRelease';
+import { useSavedLedgerFetch } from '../../utils/useSavedLedgerFetch';
 import { customerProblem, keepPickedLedger, ledgersMayBePartial, matchTypedLedger, needsServerLookup, savedLedgerToFetch, withLedger, type LedgerLookup } from '../../utils/typedLedgerMatch';
 import CustomerNotice from './components/CustomerNotice';
 import { itemNotice, itemProblem, linePickedWith, lineUnpicked, nextUnsavedLineId, priceAfterAdd, recheckTypedLines, sheetPriceFromLine, type TypedItemCheck } from './typedItem';
@@ -508,16 +509,10 @@ export default function InvoicesPage() {
      first page of ledgers the composer loads, fetch that one and add it to the list, so the box,
      the place of supply and the tax work as for a customer picked by search (#1486). */
   const openedQuotation = editingQuotation !== null || conversion !== null;
-  useEffect(() => {
-    if (!openedQuotation) return;
-    const id = savedLedgerToFetch(Boolean(composerQuery.data), ledgers, selectedLedgerId);
-    if (id === null) return;
-    let cancelled = false;
-    fetchLedgerById(id)
-      .then((ledger) => { if (!cancelled) setLedgers((current) => withLedger(current, ledger)); })
-      .catch(() => { /* The box stays empty and Choose a customer. still appears. */ });
-    return () => { cancelled = true; };
-  }, [openedQuotation, composerQuery.data, ledgers, selectedLedgerId]);
+  const missingLedgerId = openedQuotation
+    ? savedLedgerToFetch(Boolean(composerQuery.data), [...(composerQuery.data?.ledgers ?? []), ...ledgers], selectedLedgerId)
+    : null;
+  useSavedLedgerFetch(missingLedgerId, fetchLedgerById, (ledger) => setLedgers((current) => withLedger(current, ledger)));
 
   // Reset shipping selection when ledger changes
   useEffect(() => {

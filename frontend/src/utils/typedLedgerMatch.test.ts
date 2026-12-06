@@ -300,6 +300,12 @@ describe('savedLedgerToFetch', () => {
     expect(savedLedgerToFetch(true, page, '')).toBeNull();
   });
 
+  it('counts the page that just arrived even while the state is still empty', () => {
+    const state: { id: number }[] = [];
+    expect(savedLedgerToFetch(true, [...page, ...state], '2')).toBeNull();
+    expect(savedLedgerToFetch(true, [...page, ...state], '600')).toBe(600);
+  });
+
   it('adds the fetched customer to the list once, with withLedger', () => {
     const fetched = { id: 600, name: 'Zzz Out Of State Traders', gst: '29ABCDE1234F1Z0' };
     const next = withLedger<{ id: number }>(page, fetched);
