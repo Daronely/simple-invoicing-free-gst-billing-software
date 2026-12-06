@@ -71,9 +71,10 @@ export function analyseProduceStock(
   return { parts, maxUnits, limiting, firstShort: blocker };
 }
 
-/** "Short by 97 Pieces" */
+/** "Short by 97 Pieces", or "Short by 1 Piece" */
 export function shortByText(p: PartStock): string {
-  return `Short by ${formatPartQuantity(p.shortBy)} ${p.part.component_unit}`;
+  const unit = p.shortBy === 1 && p.part.component_unit === 'Pieces' ? 'Piece' : p.part.component_unit;
+  return `Short by ${formatPartQuantity(p.shortBy)} ${unit}`;
 }
 
 /** "1 Office Chair", "3 Office Chairs". */

@@ -176,7 +176,9 @@ export default function Sidebar({ isOpen = false, onClose, onOpen }: SidebarProp
                   const target = sectionHeaderTarget(entry, currentSection);
                   if (target) {
                     navigate(target);
-                    onClose?.();
+                    if (entry.closeMenuOnHeaderTap) {
+                      onClose?.();
+                    }
                   } else {
                     toggleSection(entry.id);
                   }

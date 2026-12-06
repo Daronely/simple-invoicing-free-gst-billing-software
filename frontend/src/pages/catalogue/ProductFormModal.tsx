@@ -8,14 +8,12 @@ import type { Product, ProductCreate } from '../../types/api';
 import SerialChips from '../invoices/components/SerialChips';
 import type { CatalogueRow } from './types';
 import GstRateSelect from './GstRateSelect';
-import { saveEditedProduct, StockReadError, type SavedProduct } from './saveProductStock';
+import { saveEditedProduct, stockFailureMessage, type SavedProduct } from './saveProductStock';
 import {
   NO_STOCK_SAVED_NOTE,
   NO_STOCK_WARNING,
-  CURRENT_STOCK_FAILED,
   CURRENT_STOCK_HELPER,
   CURRENT_STOCK_NOTE,
-  CURRENT_STOCK_REFUSED,
   CURRENT_STOCK_ZERO_WARNING,
   asksCurrentStock,
   currentStockProblem,
@@ -401,8 +399,7 @@ export default function ProductFormModal({
             purchase_price: form.purchase_price === '' ? 0 : Number(form.purchase_price),
             reorder_level: form.reorder_level === '' ? 0 : Number(form.reorder_level),
           },
-          // The typed number is the resulting stock, so it is compared with what the
-          // server holds now and only the difference is posted.
+          // The typed number is the resulting stock: the server sets it, under its row lock.
           stock: asksStock ? startingStock : null,
           saved: savedRef.current,
           note: CURRENT_STOCK_NOTE,
@@ -411,15 +408,9 @@ export default function ProductFormModal({
         if (outcome.stockError) {
           submitGuard.release();
           setSubmitting(false);
-          // Fixed lines only, never the server's sentence: the read failure and a
-          // network or 5xx failure say what to do; a 4xx refusal says to check the number.
-          setError(
-            outcome.stockError instanceof StockReadError
-              ? outcome.stockError.message
-              : isConnectionOrServerError(outcome.stockError)
-                ? CURRENT_STOCK_FAILED
-                : CURRENT_STOCK_REFUSED,
-          );
+          // Fixed lines only, never the server's sentence: a network or 5xx failure says
+          // what to do; a 4xx refusal says to check the number.
+          setError(stockFailureMessage(outcome.stockError));
           return;
         }
         const product = outcome.saved.product;

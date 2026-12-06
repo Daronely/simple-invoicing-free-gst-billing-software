@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 from fastapi import HTTPException
 from sqlalchemy import case
@@ -249,8 +250,13 @@ def _apply_payload(
     company: CompanyProfile,
     *,
     kept_snapshot: tuple[str, str] | None = None,
+    saved_items: list | None = None,
 ) -> None:
-    """Snapshot the parties and price the lines, with the arithmetic invoices use."""
+    """Snapshot the parties and price the lines, with the arithmetic invoices use.
+
+    On an edit, ``saved_items`` are the lines as last saved: a line still on the quotation
+    keeps its quoted GST rate and HSN/SAC (#1452), as a bill does (#1381).
+    """
     processor = InvoiceProcessor(db)
     ledger = processor.require_ledger(payload.ledger_id, company.id)
 
@@ -265,7 +271,12 @@ def _apply_payload(
     quotation.apply_round_off = payload.apply_round_off
     _apply_shipping(db, quotation, payload, company.id, kept_snapshot=kept_snapshot)
 
-    validated = processor.resolve_items(payload.items, company.id, document_label="Quotation")
+    lines = payload.items
+    if saved_items:
+        lines = processor.keep_billed_line_rates(
+            [InvoiceItemCreate(**line.model_dump()) for line in lines], saved_items, is_sale_voucher=True
+        )
+    validated = processor.resolve_items(lines, company.id, document_label="Quotation")
     _reject_lines_conversion_would_refuse(validated)
 
     items: list[QuotationItem] = []
@@ -283,7 +294,7 @@ def _apply_payload(
             QuotationItem(
                 product_id=result["product"].id,
                 quantity=float(result["quantity_value"]),
-                hsn_sac=result["product"].hsn_sac,
+                hsn_sac=getattr(schema, "hsn_sac", None) or result["product"].hsn_sac,
                 unit_price=float(result["unit_price"]),
                 gst_rate=float(result["gst_rate"]),
                 taxable_amount=float(result["taxable_amount"]),
@@ -440,9 +451,19 @@ def update_quotation(db: Session, quotation: Quotation, payload: QuotationUpdate
 
     # Clear first: a delete-orphan replacement would otherwise flush inserts and
     # deletes in whichever order suits the unit of work.
+    saved_items = [
+        SimpleNamespace(
+            id=item.id, product_id=item.product_id, quantity=item.quantity, unit_price=item.unit_price,
+            discount_type=item.discount_type, discount_value=item.discount_value,
+            gst_rate=item.gst_rate, hsn_sac=item.hsn_sac,
+        )
+        for item in quotation.items
+    ]
     quotation.items = []
     db.flush()
-    _apply_payload(db, quotation, payload, company, kept_snapshot=_orphaned_snapshot(quotation))
+    _apply_payload(
+        db, quotation, payload, company, kept_snapshot=_orphaned_snapshot(quotation), saved_items=saved_items
+    )
     quotation.updated_at = datetime.utcnow()
     db.flush()
     return quotation

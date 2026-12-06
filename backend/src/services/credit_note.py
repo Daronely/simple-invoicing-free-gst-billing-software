@@ -644,14 +644,52 @@ def create_credit_note(
 
     if payload.credit_note_type == "return":
         serials = SerialManager(db)
-        # built_items is appended one-per-payload item, in order.
+        # Two lines of the same product are one return. The stock check used
+        # to run line by line after earlier lines were already deducted, so the
+        # second line was judged against the stock left after the first one
+        # ("Can't return 2 ... stock is only 1" when stock was really 4). Sum
+        # per product first and judge the whole return against the stock it
+        # starts from (#1368); the per-line check below still stands as defense.
+        pending: dict[int, Decimal] = {}
+        products: dict[int, Product] = {}
         for cn_item, item_data in zip(payload.items, built_items):
+            invoice_item = invoice_item_map[item_data["invoice_item_id"]]
             product_query = db.query(Product).filter(Product.id == item_data["product_id"])
             if company_id is not None:
                 product_query = product_query.filter(company_scope(Product.company_id, company_id))
             product = product_query.first()
             if not product:
                 raise HTTPException(status_code=404, detail=f"Product {item_data['product_id']} not found")
+            # The main loop below reuses the product, so each line loads it once.
+            products[item_data["product_id"]] = product
+            if not InventoryManager.line_moved_stock(invoice_item, product):
+                continue
+            pending[item_data["product_id"]] = pending.get(item_data["product_id"], Decimal("0")) - InventoryManager.effect_for_voucher_type(item_data["quantity"], source_voucher_type)
+        for product_id, delta in pending.items():
+            if delta >= 0:
+                continue
+            inventory_query = db.query(Inventory).filter(Inventory.product_id == product_id)
+            if company_id is not None:
+                inventory_query = inventory_query.filter(company_scope(Inventory.company_id, company_id))
+            inventory = inventory_query.first()
+            on_hand = Decimal(str(inventory.quantity)) if inventory else Decimal("0")
+            if on_hand + delta >= 0 or defer_shortfall(db, product_id):
+                continue
+            raise HTTPException(
+                status_code=400,
+                detail=shortfall_detail(
+                    "return",
+                    cn.credit_note_number or f"#{cn.id}",
+                    products[product_id].name if products[product_id] else None,
+                    on_hand,
+                    -delta,
+                    f"returning stock to the supplier on credit note {cn.id}",
+                ),
+            )
+        # built_items is appended one-per-payload item, in order. The products
+        # were already loaded (and stock-checked per product) above.
+        for cn_item, item_data in zip(payload.items, built_items):
+            product = products[item_data["product_id"]]
 
             codes = SerialManager.normalize_codes(cn_item.serial_numbers)
             invoice_item = invoice_item_map[item_data["invoice_item_id"]]

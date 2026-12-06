@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from io import BytesIO, StringIO
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -977,6 +978,8 @@ def get_tax_ledger(
     to_date: date | None = Query(None),
     voucher_type: str | None = Query(None, pattern="^(sales|purchase)$"),
     gst_rate: float | None = Query(None, ge=0, allow_inf_nan=False),
+    page: Annotated[int | None, Query(ge=1, le=MAX_PAGE, description="Page of entries; omit page and page_size for all.")] = None,
+    page_size: Annotated[int | None, Query(ge=1, le=500, description="Entries per page (default 50).")] = None,
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
     active_company: CompanyProfile = Depends(get_active_company),
@@ -1177,16 +1180,33 @@ def get_tax_ledger(
 
     entries.sort(key=lambda entry: (*_entry_order(entry), entry.entry_id, entry.gst_rate))
 
+    # Totals and liability always cover every entry; only the rows are paged.
+    totals = _build_tax_ledger_totals(entries)
+    liability = _build_tax_liability(entries)
+    paging: dict = {}
+    if page is not None or page_size is not None:
+        size = page_size or 50
+        current = page or 1
+        total_entries = len(entries)
+        paging = {
+            "page": current,
+            "page_size": size,
+            "total": total_entries,
+            "total_pages": (total_entries + size - 1) // size if total_entries > 0 else 1,
+        }
+        entries = entries[(current - 1) * size: current * size]
+
     return TaxLedgerOut(
         from_date=from_date,
         to_date=to_date,
         voucher_type=voucher_type,
         gst_rate=gst_rate,
         entries=entries,
-        totals=_build_tax_ledger_totals(entries),
-        liability=_build_tax_liability(entries),
+        totals=totals,
+        liability=liability,
         fy_label=fy_label,
         financial_year_id=financial_year_id,
+        **paging,
     )
 
 

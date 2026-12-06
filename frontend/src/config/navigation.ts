@@ -93,6 +93,8 @@ export type NavEntry =
       id: string;
       label: string;
       icon: LucideIcon;
+      /** Close the mobile drawer when tapping this section's header from another section. */
+      closeMenuOnHeaderTap?: boolean;
       children: NavLeaf[];
     };
 
@@ -119,6 +121,7 @@ export const PRIMARY_NAV: NavEntry[] = [
     id: 'sales',
     label: 'Sales',
     icon: ReceiptText,
+    closeMenuOnHeaderTap: true,
     children: [
       { to: '/invoices', label: 'Invoice composer', icon: FileText, shortcutAction: 'go_invoices' },
       // Labelled for what the page calls itself in its own <h1>; the document

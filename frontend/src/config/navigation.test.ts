@@ -441,4 +441,14 @@ describe('sectionHeaderTarget', () => {
     expect(currentSection).not.toBe('sales');
     expect(sectionHeaderTarget(sales!, currentSection)).toBe('/invoices');
   });
+
+  it('closes the mobile menu on header tap only for Sales', () => {
+    const byId = Object.fromEntries(sections.map((s) => [s.id, Boolean(s.closeMenuOnHeaderTap)]));
+    expect(byId).toMatchObject({
+      sales: true,
+      catalogue: false,
+      reports: false,
+      marketplace: false,
+    });
+  });
 });

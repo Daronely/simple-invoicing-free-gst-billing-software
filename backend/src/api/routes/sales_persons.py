@@ -5,6 +5,8 @@ list them (the bill composer needs the names); only an admin or manager changes
 the list. Every query is scoped to the active company.
 """
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -15,8 +17,21 @@ from src.db.session import get_db
 from src.models.company import CompanyProfile
 from src.models.sales_person import SalesPerson
 from src.models.user import User, UserRole
-from src.schemas.sales_person import SalesPersonCreate, SalesPersonOut, SalesPersonUpdate
-from src.services.sales_persons import find_by_name, find_sales_person, sales_person_query
+from src.api.pagination import MAX_PAGE
+from src.schemas.sales_person import (
+    SalesPersonCreate,
+    SalesPersonInvoicesOut,
+    SalesPersonOut,
+    SalesPersonSummaryOut,
+    SalesPersonUpdate,
+)
+from src.services.sales_persons import (
+    find_by_name,
+    find_sales_person,
+    person_invoices,
+    sales_person_query,
+    summary_rows,
+)
 
 router = APIRouter()
 editor = require_company_role(UserRole.admin, UserRole.manager)
@@ -60,6 +75,58 @@ def list_sales_persons(
     if not include_inactive:
         query = query.filter(SalesPerson.is_active.is_(True))
     return query.order_by(func.lower(SalesPerson.name).asc(), SalesPerson.id.asc()).all()
+
+
+def _check_range(date_from: date | None, date_to: date | None) -> None:
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(status_code=400, detail="date_from must be before or equal to date_to")
+
+
+# Declared before the "/{sales_person_id}" routes so "summary" is never read as an id.
+@router.get("/summary", response_model=SalesPersonSummaryOut)
+def sales_person_summary(
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """Each sales person's bills, billed, credit notes, received, TDS and balance (#1457)."""
+    _check_range(date_from, date_to)
+    rows, totals = summary_rows(db, active_company.id, date_from, date_to)
+    return SalesPersonSummaryOut(date_from=date_from, date_to=date_to, rows=rows, totals=totals)
+
+
+@router.get("/{sales_person_id}/invoices", response_model=SalesPersonInvoicesOut)
+def sales_person_invoices(
+    sales_person_id: int,
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
+    page: int = Query(1, ge=1, le=MAX_PAGE),
+    page_size: int = Query(20, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+    active_company: CompanyProfile = Depends(get_active_company),
+):
+    """One sales person's bills, newest first, with totals over the whole filtered set (#1457)."""
+    _check_range(date_from, date_to)
+    person = find_sales_person(db, active_company.id, sales_person_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="Sales person not found")
+    items, total, totals = person_invoices(db, active_company.id, person, date_from, date_to, page, page_size)
+    return SalesPersonInvoicesOut(
+        sales_person_id=person.id,
+        name=person.name,
+        is_active=person.is_active,
+        date_from=date_from,
+        date_to=date_to,
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=(total + page_size - 1) // page_size if total > 0 else 1,
+        totals=totals,
+    )
 
 
 @router.post("", response_model=SalesPersonOut, include_in_schema=False)

@@ -92,3 +92,15 @@ def test_short_csv_is_left_alone():
     truncated, note = truncate_text("a,b\n1,2\n")
     assert note is None
     assert truncated == "a,b\n1,2\n"
+
+
+def test_a_cut_page_does_not_tell_the_model_to_page_for_the_rest():
+    """The cut rows sit on no page, so pointing at `page` would be a lie (#1459)."""
+    payload = {
+        "items": [{"id": i, "name": "n" * 200} for i in range(50)],
+        "total": 51, "page": 1, "page_size": 50, "total_pages": 2,
+    }
+    result, note = truncate_payload(payload, budget=2_000)
+    assert note["rows_cut_from_this_page"] == 50 - len(result["items"])
+    assert "NOT on any other page" in note["hint"]
+    assert "smaller `page_size`" in note["hint"]

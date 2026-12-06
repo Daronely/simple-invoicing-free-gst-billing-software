@@ -85,3 +85,22 @@ describe('QuotationsPage', () => {
     expect(render('/quotations', empty)).not.toMatch(/Paid|Unpaid|Record payment|Pay by/);
   });
 });
+
+describe('the status filters (issue 1088)', () => {
+  it('use the wrapping chip row, not the stacking button row', () => {
+    // .button-row stacks its buttons full width under 720px, so on a phone
+    // the seven filters filled the screen and the list was below the fold
+    // (#1088). .chip-row keeps one wrapping row, as the Credit / Debit Notes
+    // filters already do.
+    const html = render('/quotations');
+    expect(html).toContain('class="chip-row"');
+    expect(html).not.toMatch(/class="button-row"[^>]*aria-label="Filter by status"/);
+    expect(html).toContain('aria-label="Filter by status"');
+  });
+
+  it('keep the same chips and the pressed state', () => {
+    const html = render('/quotations');
+    expect(html).toContain('>All</button>');
+    expect(html).toContain('aria-pressed="true"');
+  });
+});

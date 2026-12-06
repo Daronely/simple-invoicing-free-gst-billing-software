@@ -155,6 +155,20 @@ python -m pytest tests/api/test_products.py -v
 python -m pytest tests/api/test_products.py::test_get_products -v
 ```
 
+`pip` alone is not enough on a fresh machine: the PDF code uses WeasyPrint,
+which loads system libraries at runtime that `pip` does not install (the same
+packages `backend/Dockerfile` installs). On Debian/Ubuntu:
+
+```bash
+sudo apt-get install -y libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0 \
+    libgdk-pixbuf-2.0-0 libffi-dev fonts-noto-core
+```
+
+On macOS and Windows, follow
+[WeasyPrint's installation guide](https://doc.courtbouillon.org/weasyprint/stable/first_steps.html)
+instead. On Windows, the easy route is usually WSL2 with Ubuntu, where the command above
+applies.
+
 The tests under `tests/core` do not use PostgreSQL. A few service unit-test
 files are similarly independent, including `test_marketplace_client.py`,
 `test_series_format_number.py`, and `test_upi.py`. To run these without loading
