@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoiceToastMessage } from '../utils/invoiceToast';
 import { Lock } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
@@ -15,7 +15,7 @@ import { computeInvoiceTotals, computeLineTotal, priceColumnLabel, priceIncludes
 import { toIsoDate } from '../utils/dateRanges';
 import { formatInvoiceDateLabel, resolveDueDate, type DueDateMode } from '../utils/invoiceDueDate.ts';
 import { formatInvoiceTaxBreakdown, isInterstateSupply } from '../utils/invoiceTax';
-import { isInterstatePlaceOfSupply, resolvePlaceOfSupply, type PlaceOfSupplyChoice } from '../utils/gstStates';
+import { LAST_BILL_PLACE_OF_SUPPLY_HINT, isInterstatePlaceOfSupply, lastPlaceOfSupplyLookups, looksUpLastPlaceOfSupply, resolvePlaceOfSupply, showsLastBillHint, type PlaceOfSupplyChoice } from '../utils/gstStates';
 import PlaceOfSupplyField from './PlaceOfSupplyField';
 import { invoiceDraftSnapshot } from '../utils/invoiceDraft';
 import ProductCombobox from './ProductCombobox';
@@ -24,7 +24,7 @@ import { withLedger } from '../utils/typedLedgerMatch';
 import { readStockShortage, type StockShortage } from '../features/invoices/stockShortage';
 import SerialChips from '../pages/invoices/components/SerialChips';
 import TcsFields from '../pages/invoices/components/TcsFields';
-import { fetchTcsSections } from '../features/invoices/api';
+import { fetchLastSalesBill, fetchTcsSections } from '../features/invoices/api';
 import { autoPickedPrice, lineUnpicked, pickReturned, type DroppedPick } from '../pages/invoices/typedItem';
 import { EMPTY_TCS_FORM, buildTcsPayload, findTcsSection, reconcileTcsSection, tcsTotalsInput, type TcsFormState } from '../pages/invoices/tcsForm';
 import { reportUnsavedBill } from '../lib/pageCompany';
@@ -80,6 +80,15 @@ export default function CreateInvoiceModal({
   const [dueDateDays, setDueDateDays] = useState('');
   const [referenceNotes, setReferenceNotes] = useState('');
   const [placeOfSupplyChoice, setPlaceOfSupplyChoice] = useState<PlaceOfSupplyChoice | null>(null);
+  /* The place of supply taken from the customer's last sales bill (#1524), for a
+     customer with no GSTIN. It is set as placeOfSupplyChoice too; this copy says
+     where it came from, so the hint shows until the user picks a state. */
+  const [lastBillPlace, setLastBillPlace] = useState<PlaceOfSupplyChoice | null>(null);
+  const lastPlaceLookupsRef = useRef(lastPlaceOfSupplyLookups());
+  const placeOfSupplyChoiceRef = useRef(placeOfSupplyChoice);
+  useEffect(() => {
+    placeOfSupplyChoiceRef.current = placeOfSupplyChoice;
+  }, [placeOfSupplyChoice]);
   const [items, setItems] = useState<ModalInvoiceFormItem[]>([createItem(1)]);
   const [nextItemId, setNextItemId] = useState(2);
   const [loading, setLoading] = useState(true);
@@ -125,6 +134,39 @@ export default function CreateInvoiceModal({
 
   const selectedLedger = ledgers.find((ledger) => ledger.id === Number(selectedLedgerId));
   const placeOfSupply = resolvePlaceOfSupply(placeOfSupplyChoice, selectedLedgerId, companyGst, selectedLedger?.gst);
+  const lastPlaceLookupWanted = looksUpLastPlaceOfSupply({
+    voucherType,
+    /* This window only creates; a saved bill is edited on the full invoice form. */
+    editing: false,
+    companyGst,
+    ledgerId: selectedLedgerId,
+    ledgerGst: selectedLedger ? (selectedLedger.gst ?? null) : undefined,
+    choice: placeOfSupplyChoice,
+  });
+  /* A customer with no GSTIN starts at the place of supply of their last sales
+     bill (#1524), the same as the main invoice form (#1463). A hand pick, or a
+     customer change, cancels a lookup still running; a failed one changes nothing. */
+  useEffect(() => {
+    const lookups = lastPlaceLookupsRef.current;
+    if (!lastPlaceLookupWanted) return undefined;
+    void lookups.run({
+      ledgerId: selectedLedgerId,
+      companyGst,
+      fetchBills: fetchLastSalesBill,
+      currentChoice: () => placeOfSupplyChoiceRef.current,
+      apply: (choice) => {
+        /* Against the state as queued, not the ref: a place of supply another
+           effect has not copied yet must not be overwritten by the prefill. */
+        setPlaceOfSupplyChoice((cur) => (cur && cur.ledgerId === choice.ledgerId ? cur : choice));
+        setLastBillPlace(choice);
+        /* The prefill is not an edit: on a form still the loaded one, retake the
+           pristine snapshot so the untouched window does not warn about unsaved
+           changes (and does not flag the tab as holding one, #1313). */
+        setPristineSnapshot((cur) => (cur !== null && cur === pristineAtLoadRef.current ? null : cur));
+      },
+    });
+    return () => lookups.cancel();
+  }, [lastPlaceLookupWanted, selectedLedgerId, companyGst]);
   const composerInterstateSupply = voucherType === 'sales' && placeOfSupply
     ? isInterstatePlaceOfSupply(placeOfSupply, companyGst)
     : isInterstateSupply(companyGst, selectedLedger?.gst);
@@ -299,8 +341,13 @@ export default function CreateInvoiceModal({
 
   // The pristine form is the one the load leaves behind, with the first ledger
   // and product already filled in, so those defaults don't count as edits.
+  const pristineAtLoadRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!loading && pristineSnapshot === null) setPristineSnapshot(draftSnapshot);
+    if (!loading && pristineSnapshot === null) {
+      // Kept apart so a late last-bill prefill can tell an untouched form from an edited one.
+      pristineAtLoadRef.current = draftSnapshot;
+      setPristineSnapshot(draftSnapshot);
+    }
   }, [loading, pristineSnapshot, draftSnapshot]);
 
   const isDirty = pristineSnapshot !== null && draftSnapshot !== pristineSnapshot;
@@ -378,7 +425,12 @@ export default function CreateInvoiceModal({
                   <PlaceOfSupplyField
                     id="modal-inv-place-of-supply"
                     value={placeOfSupply}
-                    onChange={(code) => setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code })}
+                    onChange={(code) => {
+                      // A state picked by hand: no lookup still running may replace it, and the hint goes.
+                      placeOfSupplyChoiceRef.current = { ledgerId: selectedLedgerId, code };
+                      setPlaceOfSupplyChoice({ ledgerId: selectedLedgerId, code });
+                    }}
+                    hint={showsLastBillHint(lastBillPlace, placeOfSupplyChoice, selectedLedgerId) ? LAST_BILL_PLACE_OF_SUPPLY_HINT : null}
                   />
                 ) : null}
 
