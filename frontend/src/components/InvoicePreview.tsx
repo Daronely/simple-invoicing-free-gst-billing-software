@@ -18,6 +18,8 @@ import PaperSizePicker from './PaperSizePicker';
 import PrintPaperStrip from './PrintPaperStrip';
 import { usePaperChoice } from '../hooks/usePaperChoice';
 import { fetchCompanyProfile } from '../features/invoices/api';
+import { fetchSalesPersons, salesPersonQueryKeys } from '../features/salesPersons/api';
+import { removedSalesPersonIds, salesPersonLabel } from '../features/salesPersons/salesPersons';
 import ReceiptModal from './ReceiptModal';
 import { canRecordPayment } from '../utils/invoicePayment';
 import { lacksInvoiceBankDetails } from '../utils/invoiceBankNotice';
@@ -55,7 +57,14 @@ export default function InvoicePreview({ invoice, onClose, onError, onSuccess, o
   /* Who made the sale (#1483): on screen only, while the company has sales persons on.
      The same query as the paper choice above, so no second request. */
   const { data: companyProfile } = useQuery({ queryKey: ['company', 'profile'], queryFn: fetchCompanyProfile, staleTime: 60_000 });
-  const salesPersonName = companyProfile?.enable_sales_persons ? invoice.sales_person_name?.trim() : '';
+  const salesPersonsOn = Boolean(companyProfile?.enable_sales_persons);
+  /* The same list the Invoice Feed uses, so a removed person reads `Imran (removed)` here too. */
+  const { data: salesPersons } = useQuery({
+    queryKey: salesPersonQueryKeys.list(true),
+    queryFn: () => fetchSalesPersons(true),
+    enabled: salesPersonsOn,
+  });
+  const salesPersonName = salesPersonsOn ? salesPersonLabel(invoice, removedSalesPersonIds(salesPersons)) : '';
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [loadingPdf, setLoadingPdf] = useState(true);
   const [pdfError, setPdfError] = useState('');

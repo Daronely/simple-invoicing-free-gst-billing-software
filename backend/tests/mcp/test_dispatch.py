@@ -324,7 +324,15 @@ def test_oversized_list_response_is_truncated_and_says_so(mcp_call, client, comp
     monkeypatch.setattr(truncation, "MAX_RESPONSE_BYTES", 1500)
     tool = _structured(mcp_call.call_tool("ledgers_list", {"page_size": 50}))
 
-    assert "_truncated" in tool
+    # The page is re-requested smaller instead of being cut: nothing is lost.
+    assert "_truncated" not in tool
+    assert tool["page_size"] < 50
+    assert len(tool["items"]) == tool["page_size"]
+    assert tool["_page_size_reduced"]["requested_page_size"] == 50
+
+    # A row that cannot fit even alone is still cut, and the note says so.
+    monkeypatch.setattr(truncation, "MAX_RESPONSE_BYTES", 300)
+    tool = _structured(mcp_call.call_tool("ledgers_list", {"page_size": 50}))
     assert tool["_truncated"]["field"] == "items"
     assert tool["_truncated"]["returned"] < tool["_truncated"]["total"]
     assert len(tool["items"]) == tool["_truncated"]["returned"]

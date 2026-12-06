@@ -19,8 +19,9 @@ vi.mock('../api/client', () => ({
 }));
 
 /* #1483: the bill preview in the app says who made the sale (never the PDF). */
-function preview(enabled: boolean, name: string | null) {
+function preview(enabled: boolean, name: string | null, removed = false) {
   const client = new QueryClient();
+  client.setQueryData(['sales-persons', 'all'], [{ id: 5, name: name ?? '', is_active: !removed }]);
   client.setQueryData(['company', 'profile'], { enable_sales_persons: enabled } as CompanyProfile);
   const invoice = {
     id: 1, invoice_number: 'INV-000001', invoice_date: '2026-11-23', status: 'active', voucher_type: 'sales',
@@ -39,6 +40,11 @@ describe('bill preview sales person line', () => {
   it('shows "Sales person: Ravi" in the details while the setting is on', () => {
     const html = preview(true, 'Ravi');
     expect(html).toMatch(/preview-header__meta">[^<]*· Sales person: Ravi/);
+  });
+
+  it('adds (removed) for a removed person, as the Feed does', () => {
+    expect(preview(true, 'Imran Shaikh', true)).toMatch(/· Sales person: Imran Shaikh \(removed\)/);
+    expect(preview(true, 'Imran Shaikh', false)).not.toContain('(removed)');
   });
 
   it('shows nothing for a bill without one, or while the setting is off', () => {

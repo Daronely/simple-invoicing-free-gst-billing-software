@@ -649,11 +649,24 @@ class TestInwardCreditNotes:
 
     @staticmethod
     def _db_for(ledger, invoices, invoice_items, *, duplicate=None, product=None):
-        """A db whose `.first()` answers, in order: ledger, duplicate, product."""
+        """A db whose `.first()` answers, in order: ledger, duplicate, product,
+        then stock — plenty of it, for every read the return checks make."""
         db = MagicMock()
         if product is None:
             product = SimpleNamespace(id=22, name="Widget", track_serials=False, maintain_inventory=True)
-        db.query.return_value.filter.return_value.first.side_effect = [ledger, duplicate, product]
+        inventory = SimpleNamespace(product_id=22, quantity=Decimal("99"))
+
+        def first_answers():
+            yield ledger
+            yield duplicate
+            yield product
+            # The per-product pre-check reads Inventory once per product and
+            # the per-line defense check re-reads it once per line (#1368);
+            # keep answering with stock so neither read runs the list dry.
+            while True:
+                yield inventory
+
+        db.query.return_value.filter.return_value.first.side_effect = first_answers()
         _mock_locked_invoices(db, invoices)
         db.query.return_value.filter.return_value.all.return_value = invoice_items
         db.query.return_value.join.return_value.filter.return_value.scalar.return_value = 0

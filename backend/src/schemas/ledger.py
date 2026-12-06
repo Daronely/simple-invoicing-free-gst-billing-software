@@ -301,6 +301,12 @@ class TaxLedgerOut(BaseModel):
     liability: TaxLiability = TaxLiability()
     fy_label: str | None = None
     financial_year_id: int | None = None
+    # Set only when the caller asked for a page of entries; totals and liability
+    # still cover every entry.
+    page: int | None = None
+    page_size: int | None = None
+    total: int | None = None
+    total_pages: int | None = None
 
 
 # ── GSTR-1 Schemas ────────────────────────────────────────────────────────

@@ -30,7 +30,7 @@ from src.mcp_server.errors import flatten_detail
 from src.mcp_server.overrides import EXCLUDED_PATH_PREFIXES
 from src.mcp_server.principal import Principal
 from src.mcp_server.registry import ToolRegistry, ToolSpec
-from src.mcp_server.truncation import clamp_page_size, truncate_payload, truncate_text
+from src.mcp_server.truncation import clamp_page_size, refit_paged_response, truncate_payload, truncate_text
 
 logger = logging.getLogger(__name__)
 
@@ -240,22 +240,22 @@ async def dispatch(
     except ToolArgumentError as exc:
         return text_result(str(exc), is_error=True)
 
-    try:
-        response = await raw_request(
-            registry,
-            spec.name,
-            principal,
-            spec.method,
-            url,
-            params=_normalise_query(query),
-            json_body=body,
-            company_id=company_id,
+    async def send(params: list[tuple[str, str]]) -> httpx.Response:
+        return await raw_request(
+            registry, spec.name, principal, spec.method, url,
+            params=params, json_body=body, company_id=company_id,
         )
+
+    params = _normalise_query(query)
+    try:
+        response = await send(params)
+        can_page = {"page", "page_size"} <= set(spec.plan.query_params)
+        response, refit = await refit_paged_response(response, params, send, can_page=can_page)
     except httpx.HTTPError as exc:  # pragma: no cover - ASGITransport rarely raises
         logger.exception("MCP dispatch transport failure for %s", spec.name)
         return text_result(f"Transport error calling {spec.name}: {exc}", is_error=True)
 
-    return build_result(spec, response, page_clamped=page_clamped)
+    return build_result(spec, response, page_clamped=page_clamped, page_refit=refit)
 
 
 def check_company(principal: Principal, company_id: int | None) -> None:
@@ -335,7 +335,9 @@ async def raw_request(
     return response
 
 
-def build_result(spec: ToolSpec, response: httpx.Response, *, page_clamped: bool = False) -> ToolResult:
+def build_result(
+    spec: ToolSpec, response: httpx.Response, *, page_clamped: bool = False, page_refit: dict[str, Any] | None = None
+) -> ToolResult:
     content_type = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
 
     if response.status_code >= 400:
@@ -368,6 +370,8 @@ def build_result(spec: ToolSpec, response: httpx.Response, *, page_clamped: bool
             # A bare-list response is wrapped into {"items": [...]}, which would
             # otherwise drop the note telling the model that rows are missing.
             structured = {**structured, "_truncated": note}
+        if page_refit:
+            structured = {**structured, "_page_size_reduced": page_refit}
         if page_clamped:
             structured = {
                 **structured,

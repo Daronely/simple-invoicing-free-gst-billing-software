@@ -38,6 +38,7 @@ from src.schemas.invoice import (
 from src.api.deps import get_active_company, get_current_user
 from src.api.pagination import MAX_PAGE
 from src.api.search import contains_pattern
+from src.core.csv_safety import csv_text
 from src.core.analytics import distinct_id_for, track
 from src.services.document_totals import copied_discount_note, copied_discount_value
 from src.services.financial_year import get_active_fy, get_fy_for_date, require_financial_year_for_date
@@ -472,7 +473,7 @@ def export_invoices_csv(
                 payment_status,
             ]
             if with_sales_person:
-                row.append(invoice.sales_person_name or "")
+                row.append(csv_text(invoice.sales_person_name))
             writer.writerow(row)
 
         # utf-8-sig: the BOM makes Excel read non-ASCII party names / symbols correctly.

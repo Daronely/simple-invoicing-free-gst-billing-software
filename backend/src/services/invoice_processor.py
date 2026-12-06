@@ -409,6 +409,16 @@ class InvoiceProcessor:
 
     @staticmethod
     def keep_billed_rates(payload: InvoiceCreate, saved_items: list) -> InvoiceCreate:
+        """:meth:`keep_billed_line_rates` for an invoice edit."""
+        lines = InvoiceProcessor.keep_billed_line_rates(
+            payload.items, saved_items, is_sale_voucher=payload.voucher_type == "sales"
+        )
+        return payload.model_copy(update={"items": lines})
+
+    @staticmethod
+    def keep_billed_line_rates(
+        payload_items: list, saved_items: list, *, is_sale_voucher: bool
+    ) -> list:
         """The payload for an edit, with each line that was already on the bill keeping its billed GST rate and HSN/SAC.
 
         The invoice composer does not send ``gst_rate`` or ``hsn_sac``, so without this
@@ -430,7 +440,7 @@ class InvoiceProcessor:
         for index, saved_item in enumerate(saved):
             by_signature.setdefault(InvoiceProcessor.line_signature(saved_item), []).append(index)
         matched: dict[int, int] = {}
-        for position, line in enumerate(payload.items):
+        for position, line in enumerate(payload_items):
             if line.unit_price is None or position >= len(saved):
                 continue
             signature = InvoiceProcessor.line_signature(line)
@@ -438,23 +448,22 @@ class InvoiceProcessor:
                 matched[position] = position
                 unused.discard(position)
                 by_signature[signature].remove(position)
-        for position, line in enumerate(payload.items):
+        for position, line in enumerate(payload_items):
             if position in matched or line.unit_price is None:
                 continue
             candidates = by_signature.get(InvoiceProcessor.line_signature(line), [])
             if candidates:
                 matched[position] = candidates.pop(0)
                 unused.discard(matched[position])
-        for position, line in enumerate(payload.items):
+        for position, line in enumerate(payload_items):
             if position in matched:
                 continue
             index = next((i for i in sorted(unused) if saved[i].product_id == line.product_id), None)
             if index is not None:
                 matched[position] = index
                 unused.discard(index)
-        is_sale = payload.voucher_type == "sales"
         lines = []
-        for position, line in enumerate(payload.items):
+        for position, line in enumerate(payload_items):
             if position not in matched:
                 lines.append(line)
                 continue
@@ -462,13 +471,13 @@ class InvoiceProcessor:
             kept = {}
             if (
                 line.gst_rate is None and billed.gst_rate is not None
-                and not (is_sale and gst_rate_warning(billed.gst_rate))
+                and not (is_sale_voucher and gst_rate_warning(billed.gst_rate))
             ):
                 kept["gst_rate"] = float(billed.gst_rate)
             if not line.hsn_sac and billed.hsn_sac and is_known_hsn_sac(billed.hsn_sac):
                 kept["hsn_sac"] = billed.hsn_sac
             lines.append(line.model_copy(update=kept) if kept else line)
-        return payload.model_copy(update={"items": lines})
+        return lines
 
     def validate_gst_rates(
         self,

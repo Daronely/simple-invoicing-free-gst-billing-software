@@ -39,6 +39,10 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
     }),
   );
   const hasPhone = Boolean(whatsappNumber);
+  // A phone is saved but is not a number WhatsApp can use (#1401): the hint
+  // says so and points at the customer's page, instead of claiming none exists.
+  const savedPhone = (ledgerPhone ?? '').trim();
+  const unusablePhone = !whatsappNumber && savedPhone.length > 0;
   const received = Number(invoice.paid_amount ?? 0);
   const customerPath = invoice.ledger_id ? `/ledgers/${invoice.ledger_id}` : null;
 
@@ -90,15 +94,21 @@ export default function DueInvoiceRow({ invoice, currencyCode, onPreview, onReco
           Remind on WhatsApp
         </a>
         <div className="invoice-row__no-phone">
-          {!hasPhone ? (
+          {hasPhone ? (
+            <small className="field-hint">WhatsApp number: {ledgerPhone}</small>
+          ) : (
             <>
-              <small className="field-hint">No phone number saved. WhatsApp will ask you to choose the contact.</small>
+              {unusablePhone ? (
+                <small className="field-hint">
+                  The saved phone number &quot;{savedPhone.length > 30 ? `${savedPhone.slice(0, 30)}…` : savedPhone}&quot; is not a number WhatsApp can use. WhatsApp will ask you to choose the contact.
+                </small>
+              ) : (
+                <small className="field-hint">No phone number saved. WhatsApp will ask you to choose the contact.</small>
+              )}
               {customerPath ? (
-                <Link className="link-button link-button--tap" to={customerPath}>Add phone number</Link>
+                <Link className="link-button link-button--tap" to={customerPath}>{unusablePhone ? 'Fix phone number' : 'Add phone number'}</Link>
               ) : null}
             </>
-          ) : (
-            <small className="field-hint">WhatsApp number: {ledgerPhone}</small>
           )}
         </div>
         <div className="invoice-row__action-pair">

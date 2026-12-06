@@ -11232,7 +11232,7 @@ a.ledger-chip:focus-visible {
   justify-items: end;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 1000px) {
   .invoice-row--dues,
   .invoice-row--dues:has(> .invoice-row__actions) {
     grid-template-columns: 1fr;

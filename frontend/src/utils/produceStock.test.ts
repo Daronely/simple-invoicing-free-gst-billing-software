@@ -106,4 +106,18 @@ describe('texts', () => {
     const a = analyseProduceStock([part(1, 'Seat', 1, 5), part(2, 'Wheels', 5, 0)], 100, false);
     expect(shortageSentence(a)).toBe('Not enough Wheels. Add 5 Wheels to stock to make any.');
   });
+
+  it('uses singular Piece only when shortBy is exactly 1 and unit is Pieces', () => {
+    const onePiece = analyseProduceStock([part(1, 'Cover Board', 1, 2)], 3, false);
+    expect(shortByText(onePiece.parts[0])).toBe('Short by 1 Piece');
+
+    const twoPieces = analyseProduceStock([part(1, 'Cover Board', 1, 2)], 4, false);
+    expect(shortByText(twoPieces.parts[0])).toBe('Short by 2 Pieces');
+
+    const oneKg = analyseProduceStock([part(1, 'Paper', 1, 2, { component_unit: 'Kg' })], 3, false);
+    expect(shortByText(oneKg.parts[0])).toBe('Short by 1 Kg');
+
+    const fractionalPieces = analyseProduceStock([part(1, 'Sheet', 1.5, 0)], 1, true);
+    expect(shortByText(fractionalPieces.parts[0])).toBe('Short by 1.5 Pieces');
+  });
 });

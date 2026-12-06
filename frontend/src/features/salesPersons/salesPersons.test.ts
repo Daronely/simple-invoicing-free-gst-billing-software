@@ -3,6 +3,7 @@ import type { SalesPerson } from '../../types/api';
 import {
   canManageSalesPersons,
   composerSalesPersonOptions,
+  noSalesPersonsHint,
   duplicateNameError,
   effectiveSalesPersonId,
   removedSalesPersonIds,
@@ -22,6 +23,15 @@ describe('who may change the list', () => {
     expect(canManageSalesPersons('manager')).toBe(true);
     expect(canManageSalesPersons('staff')).toBe(false);
     expect(canManageSalesPersons(null)).toBe(false);
+  });
+});
+
+describe('the composer line when the list is empty', () => {
+  it('points admin and manager to Settings, and tells staff to ask the owner', () => {
+    expect(noSalesPersonsHint('admin')).toBe('No sales persons yet.');
+    expect(noSalesPersonsHint('manager')).toBe('No sales persons yet.');
+    expect(noSalesPersonsHint('staff')).toBe('No sales persons yet. Ask the owner to add them.');
+    expect(noSalesPersonsHint(null)).toBe('No sales persons yet. Ask the owner to add them.');
   });
 });
 

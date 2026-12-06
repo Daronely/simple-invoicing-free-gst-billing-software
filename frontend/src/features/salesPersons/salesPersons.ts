@@ -91,3 +91,8 @@ export function showSalesPersonColumn(enabled: boolean, invoices: Pick<Invoice, 
 export function removedSalesPersonIds(persons: SalesPerson[] | undefined): Set<number> {
   return new Set((persons ?? []).filter((person) => !person.is_active).map((person) => person.id));
 }
+
+/** The composer's line under the box when the list is empty. Staff cannot open Settings, so they are told who can. */
+export function noSalesPersonsHint(role: string | null | undefined): string {
+  return canManageSalesPersons(role) ? 'No sales persons yet.' : 'No sales persons yet. Ask the owner to add them.';
+}

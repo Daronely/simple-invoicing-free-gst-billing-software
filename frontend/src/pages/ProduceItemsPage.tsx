@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import api, { getApiErrorMessage } from '../api/client';
 import type { BOMComponent, PaginatedProducts, Product, ProductionTransaction } from '../types/api';
 import StatusToasts from '../components/StatusToasts';
@@ -22,6 +22,8 @@ export default function ProduceItemsPage() {
   const [quantity, setQuantity] = useState('1');
   const [notes, setNotes] = useState('');
   const [producing, setProducing] = useState(false);
+  const qtyInputRef = useRef<HTMLInputElement | null>(null);
+  const focusQtyAfterProduceRef = useRef(false);
 
   // History
   const [history, setHistory] = useState<ProductionTransaction[]>([]);
@@ -36,6 +38,13 @@ export default function ProduceItemsPage() {
 
   // Product name lookup for history
   const [productNameMap, setProductNameMap] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    if (focusQtyAfterProduceRef.current && quantity === '') {
+      focusQtyAfterProduceRef.current = false;
+      qtyInputRef.current?.focus();
+    }
+  }, [quantity]);
 
   useEffect(() => {
     void loadProducableProducts();
@@ -95,6 +104,8 @@ export default function ProduceItemsPage() {
         quantity: qty,
         notes: notes.trim() ? notes.trim() : undefined,
       });
+      focusQtyAfterProduceRef.current = true;
+      setQuantity('');
       setNotes('');
       setSuccess(`Produced ${qty} × ${selectedProduct.name} successfully.`);
       // Refresh BOM requirements display (available qty may have changed)
@@ -210,6 +221,7 @@ export default function ProduceItemsPage() {
                         <div className="field">
                           <label htmlFor="produce-qty">Quantity to produce</label>
                           <input
+                            ref={qtyInputRef}
                             id="produce-qty"
                             className="input"
                             type="number"
@@ -217,6 +229,7 @@ export default function ProduceItemsPage() {
                             step={selectedProduct.allow_decimal ? '0.001' : '1'}
                             value={quantity}
                             onChange={(e) => setQuantity(e.target.value)}
+                            placeholder="e.g. 10"
                             required
                           />
                         </div>
@@ -235,11 +248,15 @@ export default function ProduceItemsPage() {
                       <div className="button-row">
                         <button
                           className="button button--primary"
-                          disabled={producing || bom.length === 0 || isShort}
+                          disabled={producing || bom.length === 0 || qty <= 0 || isShort}
                           title="Start production run"
                           aria-label="Start production run"
                         >
-                          {producing ? 'Producing…' : `Produce ${quantity || '?'} × ${selectedProduct.name}`}
+                          {producing
+                            ? 'Producing…'
+                            : qty > 0
+                              ? `Produce ${quantity} × ${selectedProduct.name}`
+                              : `Produce ${selectedProduct.name}`}
                         </button>
                       </div>
                     </form>

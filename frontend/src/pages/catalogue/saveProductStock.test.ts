@@ -1,15 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { readStock, STOCK_READ_FAILED, StockReadError, saveEditedProduct, type SavedProduct, type StockApi } from './saveProductStock';
+import { AxiosError } from 'axios';
+import { CURRENT_STOCK_FAILED, CURRENT_STOCK_REFUSED } from './productFormRules';
+import { saveEditedProduct, stockFailureMessage, type SavedProduct, type StockApi } from './saveProductStock';
 
 /** A small in-memory server: one product, one stock quantity, and the calls made. */
 function fakeApi(opts: { stock?: number; failAdjust?: ('lost' | 'refuse' | null)[] } = {}) {
   const server = { stock: opts.stock ?? 0, counting: false, calls: [] as string[], product: { id: 7, sku: 'RICE', name: 'Rice' } as Record<string, unknown> };
   const failures = [...(opts.failAdjust ?? [])];
   const api: StockApi = {
-    async get(url) {
-      server.calls.push(`GET ${url}`);
-      return { data: { items: [{ product_id: 7, quantity: server.stock }] } } as never;
-    },
     async put(url, body) {
       server.calls.push(`PUT ${url}`);
       if (!url.endsWith('with-inventory')) {
@@ -21,11 +19,11 @@ function fakeApi(opts: { stock?: number; failAdjust?: ('lost' | 'refuse' | null)
       return { data: {} } as never;
     },
     async post(url, body) {
-      const { quantity } = body as { quantity: number };
-      server.calls.push(`POST ${url} ${quantity}`);
+      const sent = body as { quantity?: number; target_quantity?: number };
+      server.calls.push(`POST ${url} ${JSON.stringify(sent)}`);
       const fail = failures.shift();
       if (fail === 'refuse') throw Object.assign(new Error('Quantity must be a whole number for this product'), { status: 400 });
-      server.stock += quantity;
+      server.stock = sent.target_quantity as number;
       if (fail === 'lost') throw new Error('Network Error');
       return { data: {} } as never;
     },
@@ -40,7 +38,7 @@ const run = (api: StockApi, over: Partial<Parameters<typeof saveEditedProduct>[0
 const adjusts = (calls: string[]) => calls.filter((call) => call.startsWith('POST'));
 
 describe('saveEditedProduct', () => {
-  test('a product that never counted: stock 25 posts +25', async () => {
+  test('a product that never counted: stock 25 posts a target of 25', async () => {
     const { api, server } = fakeApi({ stock: 0 });
     const out = await run(api);
     expect(out.stockError).toBeNull();
@@ -51,28 +49,37 @@ describe('saveEditedProduct', () => {
     const { api, server } = fakeApi({ stock: 10 });
     await run(api);
     expect(server.stock).toBe(25);
-    expect(adjusts(server.calls)).toEqual(['POST /inventory/adjust 15']);
+    expect(adjusts(server.calls)).toEqual(['POST /inventory/adjust {"product_id":7,"target_quantity":25,"note":"note"}']);
+    // No read of the current stock first: nothing to go stale between the read and the post.
+    expect(server.calls.some((call) => call.startsWith('GET'))).toBe(false);
   });
 
-  test('typed number equal to the old stock posts nothing', async () => {
+  test('typed number equal to the old stock still posts the target (the server leaves it as is)', async () => {
     const { api, server } = fakeApi({ stock: 25 });
     await run(api);
-    expect(adjusts(server.calls)).toEqual([]);
+    expect(server.stock).toBe(25);
+    expect(adjusts(server.calls)).toHaveLength(1);
   });
 
-  test('an empty field (0) clears old stock, and posts nothing when there is none', async () => {
+  test('saving twice sends the same target both times, so the stock is not doubled', async () => {
+    const { api, server } = fakeApi({ stock: 10 });
+    const first = await run(api);
+    await run(api, { saved: first.saved });
+    expect(server.stock).toBe(25);
+    expect(new Set(adjusts(server.calls)).size).toBe(1);
+  });
+
+  test('an empty field (0) clears old stock with a target of 0', async () => {
     const old = fakeApi({ stock: 10 });
     await run(old.api, { stock: 0 });
     expect(old.server.stock).toBe(0);
-    const none = fakeApi({ stock: 0 });
-    await run(none.api, { stock: 0 });
-    expect(adjusts(none.server.calls)).toEqual([]);
+    expect(adjusts(old.server.calls)).toEqual(['POST /inventory/adjust {"product_id":7,"target_quantity":0,"note":"note"}']);
   });
 
-  test('a fractional result is compared to 3 places', async () => {
+  test('a fractional target is rounded to 3 places', async () => {
     const { api, server } = fakeApi({ stock: 0.1 });
-    await run(api, { stock: 0.3 });
-    expect(adjusts(server.calls)).toEqual(['POST /inventory/adjust 0.2']);
+    await run(api, { stock: 0.30000000000000004 });
+    expect(adjusts(server.calls)).toEqual(['POST /inventory/adjust {"product_id":7,"target_quantity":0.3,"note":"note"}']);
   });
 
   test('adjust refused, then retry: one stock add, product calls not repeated', async () => {
@@ -87,7 +94,7 @@ describe('saveEditedProduct', () => {
     expect(server.calls.filter((call) => call.startsWith('PUT'))).toEqual([]);
   });
 
-  test('a lost response (the adjust committed) does not add twice on retry', async () => {
+  test('a lost response (the adjust committed): the retry sends the same target and the stock stays put', async () => {
     const { api, server } = fakeApi({ stock: 10, failAdjust: ['lost'] });
     const first = await run(api);
     expect(first.stockError).not.toBeNull();
@@ -95,7 +102,8 @@ describe('saveEditedProduct', () => {
     const second = await run(api, { saved: first.saved });
     expect(second.stockError).toBeNull();
     expect(server.stock).toBe(25);
-    expect(adjusts(server.calls)).toHaveLength(1);
+    expect(adjusts(server.calls)).toHaveLength(2);
+    expect(new Set(adjusts(server.calls)).size).toBe(1);
   });
 
   test('an edit between attempts is sent again, and keeps the product for the message', async () => {
@@ -144,7 +152,7 @@ describe('saveEditedProduct', () => {
     expect(adjusts(server.calls)).toEqual([]);
   });
 
-  test('a form that does not ask posts no stock and reads none', async () => {
+  test('a form that does not ask posts no stock', async () => {
     const { api, server } = fakeApi({ stock: 10 });
     const saved: SavedProduct | null = null;
     await run(api, { stock: null, saved });
@@ -152,36 +160,17 @@ describe('saveEditedProduct', () => {
   });
 });
 
-describe('readStock', () => {
-  const product = { id: 7, sku: 'R' };
-  const item = (id: number) => ({ product_id: id, quantity: id === 7 ? 12.5 : 1 });
+describe('stockFailureMessage', () => {
+  const failure = (status?: number) =>
+    new AxiosError('failed', undefined, undefined, undefined, status === undefined ? undefined : ({ status, data: {}, statusText: '', headers: {}, config: {} } as never));
 
-  test('keeps reading pages until it finds the product, narrowed to counted products', async () => {
-    const calls: Record<string, unknown>[] = [];
-    const api = {
-      async get(_url: string, config?: { params?: Record<string, unknown> }) {
-        calls.push(config?.params ?? {});
-        const page = Number(config?.params?.page);
-        return { data: { items: page === 3 ? [item(7)] : [item(page)], page, total_pages: 3 } } as never;
-      },
-    } as unknown as StockApi;
-    expect(await readStock(api, product)).toBe(12.5);
-    expect(calls.map((c) => c.page)).toEqual([1, 2, 3]);
-    expect(calls.every((c) => c.maintain_inventory === true && c.search === 'R')).toBe(true);
+  test('a lost connection or a server error says the quantity could not be saved', () => {
+    expect(stockFailureMessage(failure())).toBe(CURRENT_STOCK_FAILED);
+    expect(stockFailureMessage(failure(500))).toBe(CURRENT_STOCK_FAILED);
   });
 
-  test('not found on the last page, or a failed read, gives the stock-read message', async () => {
-    const empty = {
-      async get() {
-        return { data: { items: [item(1)], page: 1, total_pages: 2 } } as never;
-      },
-    } as unknown as StockApi;
-    await expect(readStock(empty, product)).rejects.toBeInstanceOf(StockReadError);
-    const down = {
-      async get() {
-        throw new Error('Network Error');
-      },
-    } as unknown as StockApi;
-    await expect(readStock(down, product)).rejects.toThrow(STOCK_READ_FAILED);
+  test('the server refusals (400 whole number, negative, limit, serial product; 422 target and quantity) say to check the number', () => {
+    expect(stockFailureMessage(failure(400))).toBe(CURRENT_STOCK_REFUSED);
+    expect(stockFailureMessage(failure(422))).toBe(CURRENT_STOCK_REFUSED);
   });
 });

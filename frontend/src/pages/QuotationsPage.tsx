@@ -228,7 +228,7 @@ export default function QuotationsPage() {
 
       <section className="content-grid content-grid--single">
         <article className="panel stack">
-          <div className="button-row" style={{ flexWrap: 'wrap' }} role="group" aria-label="Filter by status">
+          <div className="chip-row" role="group" aria-label="Filter by status">
             <button
               type="button"
               className={`button ${!status ? 'button--secondary' : 'button--ghost'}`}

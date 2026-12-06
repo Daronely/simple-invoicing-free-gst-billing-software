@@ -1,22 +1,31 @@
 """Keep one tool result inside a sane share of the model's context.
 
-Four strategies, applied in order and only as far as needed:
+Five strategies, applied in order and only as far as needed:
 
 1. **Clamp ``page_size`` in the arguments**, before the call. The REST API allows
    up to 500 rows; a 500-row list would consume the whole context, so the
    argument is rewritten rather than the response repaired after the fact.
-2. **Recursive string clamping.** The company profile carries a base64 logo, and
+2. **Page-size refit** (``refit_paged_response``). A paged list that is still too
+   large is re-requested with a smaller ``page_size`` that divides the old one, so
+   the first row stays put and the ``page`` / ``page_size`` / ``total_pages`` in
+   the result describe exactly what came back. Paging with them reaches every row
+   once. Slicing a page *after* fetching it would leave rows no page can reach.
+3. **Recursive string clamping.** The company profile carries a base64 logo, and
    a single string can blow the budget on its own.
-3. **Envelope-aware item slicing.** Paginated responses wrap their rows in
+4. **Envelope-aware item slicing.** Last resort for what a smaller page cannot fix
+   (one row over budget, or a list with no paging). Paginated responses wrap their rows in
    ``items``; the array is sliced and a ``_truncated`` note attached so the model
    knows more exist and how to reach them.
-4. **A final byte guard**, in case something exotic is still oversized.
+5. **A final byte guard**, in case something exotic is still oversized.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from typing import Any
+
+import httpx
 
 from src.mcp_server.config import (
     HARD_RESPONSE_BYTES,
@@ -106,6 +115,101 @@ def _fit_items(items: list[Any], budget: int) -> int:
     return best
 
 
+_MAX_REFITS = 8
+_PAGE_KEYS = ("page", "page_size")
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _largest_divisor_at_most(number: int, limit: int) -> int:
+    for candidate in range(min(limit, number), 0, -1):
+        if number % candidate == 0:
+            return candidate
+    return 1
+
+
+def _with_paging(params: list[tuple[str, str]], page: int, page_size: int) -> list[tuple[str, str]]:
+    kept = [(key, value) for key, value in params if key not in _PAGE_KEYS and key != "limit" and key != "per_page"]
+    return [*kept, ("page", str(page)), ("page_size", str(page_size))]
+
+
+async def refit_paged_response(
+    response: httpx.Response,
+    params: list[tuple[str, str]],
+    send: Callable[[list[tuple[str, str]]], Awaitable[httpx.Response]],
+    *,
+    can_page: bool,
+) -> tuple[httpx.Response, dict[str, Any] | None]:
+    """Re-request an oversized paged list with a page size that fits the budget.
+
+    ``send`` repeats the call with new query pairs. The new ``page_size`` always
+    divides the old one (or, for a list returned whole, the page starts at row 0),
+    so the page starts at the same row as the page the caller asked for. Returns
+    the response to use and a note describing the change, or the original response
+    and ``None`` when nothing needed (or could be) done.
+    """
+    budget = MAX_RESPONSE_BYTES
+    first: dict[str, Any] | None = None
+    for _ in range(_MAX_REFITS):
+        if response.status_code != 200 or "json" not in (response.headers.get("content-type") or ""):
+            break
+        try:
+            payload = response.json() if response.content else None
+        except ValueError:
+            break
+        if not isinstance(payload, dict):
+            break
+        key = _pick_list_key(payload)
+        if key is None:
+            break
+        paged = _is_int(payload.get("page")) and _is_int(payload.get("page_size"))
+        if not paged and not can_page:
+            break
+        shrunk, _clamped = clamp_strings(payload)
+        if json_size(shrunk) <= budget:
+            break
+        items = shrunk[key]
+        if len(items) <= 1:
+            break
+        overhead = json_size({k: v for k, v in shrunk.items() if k != key})
+        target = max(1, min(_fit_items(items, max(budget - overhead, 1024)), len(items) - 1))
+        if paged:
+            old_size, old_page = payload["page_size"], payload["page"]
+            new_size = _largest_divisor_at_most(old_size, target)
+            if new_size >= old_size:
+                break
+            new_page = (old_page - 1) * old_size // new_size + 1
+        else:
+            old_size, old_page = len(items), 1
+            new_size, new_page = target, 1
+        retry = await send(_with_paging(params, new_page, new_size))
+        if retry.status_code != 200:
+            break
+        if first is None:
+            first = {"page_size": old_size, "page": old_page}
+        response = retry
+    if first is None:
+        return response, None
+    try:
+        final = response.json()
+    except ValueError:  # pragma: no cover - the retry was parsed above
+        return response, None
+    note = {
+        "requested_page_size": first["page_size"],
+        "page_size": final.get("page_size"),
+        "page": final.get("page"),
+        "total_pages": final.get("total_pages"),
+        "hint": (
+            "page_size was lowered so every row fits in the response. `page`, `page_size` and "
+            "`total_pages` in this result use the new size: keep that page_size and step `page` "
+            "up by one to reach every row exactly once."
+        ),
+    }
+    return response, note
+
+
 def truncate_payload(
     payload: Any,
     *,
@@ -159,6 +263,15 @@ def truncate_payload(
                     ),
                 }
             )
+            if _is_int(payload.get("page")) and _is_int(payload.get("page_size")):
+                # A page cut after the fetch: the rows past `kept` sit on no page,
+                # so say that instead of pointing the model at paging.
+                note["rows_cut_from_this_page"] = len(items) - kept
+                note["hint"] = (
+                    "This page was cut to fit the response budget and the cut rows are NOT on any "
+                    "other page. Request a smaller `page_size` (at most `returned`) or a narrower "
+                    "filter to see them."
+                )
             payload = {**payload, key: items[:kept]}
             return _attach(payload, note), note
 

@@ -74,3 +74,17 @@ describe('ProduceShortfall', () => {
     expect(html).not.toContain('Set quantity');
   });
 });
+
+describe('ProduceRequirements singular Short by', () => {
+  it('writes singular Short by 1 Piece when missing exactly 1 Piece', () => {
+    const html = renderToStaticMarkup(
+      <ProduceRequirements
+        analysis={analyseProduceStock([part(1, 'Cover Board', 1, 2)], 3, false)}
+        productName="Notebook Pack of 5"
+        quantity={3}
+      />,
+    );
+    expect(html).toContain('Short by 1 Piece');
+    expect(html).not.toContain('Short by 1 Pieces');
+  });
+});

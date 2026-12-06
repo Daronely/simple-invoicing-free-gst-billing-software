@@ -1,4 +1,6 @@
 import type { Product } from '../../types/api';
+import { isConnectionOrServerError } from '../../utils/saveFeedback';
+import { CURRENT_STOCK_FAILED, CURRENT_STOCK_REFUSED } from './productFormRules';
 
 /**
  * The save sequence for an existing product when counting was turned on (#1310),
@@ -6,7 +8,6 @@ import type { Product } from '../../types/api';
  * client and the form's saved state and returns the new saved state.
  */
 export interface StockApi {
-  get<T = unknown>(url: string, config?: { params?: Record<string, unknown> }): Promise<{ data: T }>;
   put<T = unknown>(url: string, body?: unknown): Promise<{ data: T }>;
   post<T = unknown>(url: string, body?: unknown): Promise<{ data: T }>;
 }
@@ -25,49 +26,21 @@ export interface SaveOutcome {
 
 const round3 = (value: number) => Math.round(value * 1000) / 1000;
 
-/** The stock quantity could not be read (network, server, or the product is not in the list). */
-export class StockReadError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'StockReadError';
-  }
-}
-
-export const STOCK_READ_FAILED =
-  'Stock counting is on, but we could not check your current stock. Check your internet and press Save changes again.';
-
-const READ_PAGE_SIZE = 500;
-
 /**
- * The quantity the server holds now. Read fresh each attempt so a retry never adds twice.
- * The search matches names as well as SKUs, so it keeps reading pages until the product
- * turns up or the last page is done.
+ * The message for a failed stock step. A network or server (5xx) failure says to try
+ * again; a 400 or 422 refusal (not a whole number, below 0, over the limit, a serial
+ * product that needs serial numbers) says to check the number.
  */
-export async function readStock(api: StockApi, product: Pick<Product, 'id' | 'sku'>): Promise<number> {
-  try {
-    let page = 1;
-    for (;;) {
-      const res = await api.get<{
-        items: { product_id: number; quantity: number }[];
-        page?: number;
-        total_pages?: number;
-      }>('/inventory/', {
-        params: { search: product.sku, maintain_inventory: true, page, page_size: READ_PAGE_SIZE },
-      });
-      const item = res.data.items.find((entry) => entry.product_id === product.id);
-      if (item) return Number(item.quantity);
-      if (page >= (res.data.total_pages ?? 1)) break;
-      page += 1;
-    }
-  } catch {
-    throw new StockReadError(STOCK_READ_FAILED);
-  }
-  throw new StockReadError(STOCK_READ_FAILED);
+export function stockFailureMessage(error: unknown): string {
+  return isConnectionOrServerError(error) ? CURRENT_STOCK_FAILED : CURRENT_STOCK_REFUSED;
 }
 
 /**
  * Product update, then (when `stock` is a number) bring the stock to exactly that
- * number with one adjustment of `stock - current`, skipped when it is 0.
+ * number: one `target_quantity` post, which the server applies under the row lock, so
+ * a second save or a double tap leaves the same stock instead of adding twice (#1425).
+ * Serial-tracked products are never sent here (the form does not ask for their stock);
+ * the server refuses a target for them and they keep the signed `quantity` + serials path.
  *
  * The product calls are skipped only when this exact payload already saved; an edit
  * made after a failed stock step is sent again. A failed product call throws; a
@@ -95,9 +68,7 @@ export async function saveEditedProduct(args: {
   }
   if (stock === null) return { saved, stockError: null };
   try {
-    const current = await readStock(api, saved.product);
-    const change = round3(stock - current);
-    if (change !== 0) await api.post('/inventory/adjust', { product_id: productId, quantity: change, note });
+    await api.post('/inventory/adjust', { product_id: productId, target_quantity: round3(stock), note });
   } catch (stockError) {
     return { saved, stockError };
   }

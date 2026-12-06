@@ -34,6 +34,7 @@ import { fetchSalesPersons, salesPersonQueryKeys } from '../../features/salesPer
 import {
   canManageSalesPersons,
   composerSalesPersonOptions,
+  noSalesPersonsHint,
   effectiveSalesPersonId,
   salesPersonPayload,
   type KeptSalesPerson,
@@ -2676,10 +2677,9 @@ export default function InvoicesPage() {
                   </select>
                   {salesPersonsQuery.data && salesPersonOptions.length === 1 ? (
                     <small className="field-hint">
-                      No sales persons yet.
                       {canManageSalesPersons(companyRole ?? userRole) ? (
-                        <>{' '}<Link className="link-button" to="/settings/sales-persons">Add them in Settings</Link></>
-                      ) : null}
+                        <>{noSalesPersonsHint(companyRole ?? userRole)} <Link className="link-button" to="/settings/sales-persons">Add them in Settings</Link></>
+                      ) : noSalesPersonsHint(companyRole ?? userRole)}
                     </small>
                   ) : null}
                 </div>
