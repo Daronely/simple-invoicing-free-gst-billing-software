@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, test } from 'vitest';
 import ProductFormModal from './ProductFormModal';
-import { HSN_ERROR, asksCurrentStock, currentStockProblem, errorAfterHsnEdit } from './productFormRules';
+import { HSN_ERROR, HSN_ALL_ZEROS_ERROR, asksCurrentStock, currentStockProblem, errorAfterHsnEdit } from './productFormRules';
 import type { CatalogueRow } from './types';
 
 function row(overrides: Partial<CatalogueRow> = {}): CatalogueRow {
@@ -180,9 +182,39 @@ test('the HSN hint points to the supplier bill (issue 1205)', () => {
   expect(html).toMatch(/<input[^>]*id="product-hsn"[^>]*aria-describedby="product-hsn-hint"/);
 });
 
+/* No DOM here, so the refused-save wiring is read from the source, like the
+   quick-add's skip button on #1440. */
+const formSource = readFileSync(fileURLToPath(new URL('./ProductFormModal.tsx', import.meta.url)), 'utf8');
+
+describe('ProductFormModal HSN field (issue 1525)', () => {
+  test('shows no HSN message before a save is refused, and the hint keeps its id', () => {
+    const { html } = render({ row: null });
+    expect(html).not.toContain('product-hsn-error');
+    expect(html).not.toContain("An HSN code can&#x27;t be all zeros");
+    expect(html).toMatch(/<input[^>]*id="product-hsn"[^>]*aria-describedby="product-hsn-hint"/);
+  });
+
+  test('a refused save is said under the HSN field, not as a red box at the bottom of the sheet', () => {
+    // The save is refused before anything is sent, and the field is brought into view.
+    expect(formSource).toMatch(/if \(hsnProblem\(form\.hsn_sac\)\) \{/);
+    expect(formSource).toMatch(/setHsnRefused\(true\);/);
+    expect(formSource).toMatch(/setReveal\(\{ id: 'product-hsn' \}\);/);
+    // The old bottom-box path is gone: the HSN check no longer feeds validate().
+    expect(formSource).not.toMatch(/const hsn = hsnProblem\(form\.hsn_sac\);\s*\n\s*if \(hsn\) return hsn;/);
+    expect(formSource).toMatch(/<p className="field-error field-error--block" id="product-hsn-error" role="alert">/);
+  });
+
+  test('the field gets aria-invalid and names the error and the hint while refused, and typing clears it', () => {
+    expect(formSource).toMatch(/aria-describedby=\{hsnError \? 'product-hsn-error product-hsn-hint' : 'product-hsn-hint'\}/);
+    expect(formSource).toMatch(/aria-invalid=\{hsnError \? true : undefined\}/);
+    expect(formSource).toMatch(/update\('hsn_sac', e\.target\.value\);\s*\n\s*setHsnRefused\(false\);/);
+  });
+});
+
 describe('editing the HSN code', () => {
-  test('withdraws the HSN complaint once the field changes', () => {
+  test('withdraws either HSN complaint once the field changes', () => {
     expect(errorAfterHsnEdit(HSN_ERROR)).toBe('');
+    expect(errorAfterHsnEdit(HSN_ALL_ZEROS_ERROR)).toBe('');
   });
 
   test('leaves any other error on screen', () => {

@@ -21,6 +21,7 @@ import {
   STOCK_NOT_COUNTED_NOTE,
   hsnProblem,
   errorAfterHsnEdit,
+  shownHsnError,
   plainProductError,
   productFieldProblems,
   revealFieldError,
@@ -199,6 +200,9 @@ export default function ProductFormModal({
   // request. Left claimed on success: the dialog is closing.
   const [submitGuard] = useState(createSubmitGuard);
   const [error, setError] = useState('');
+  // A save was refused for the HSN/SAC code; cleared as soon as the code is edited (#1525).
+  const [hsnRefused, setHsnRefused] = useState(false);
+  const hsnError = shownHsnError(hsnRefused, form.hsn_sac);
   // The fields a save was refused for, and the id to bring into view after that render.
   const [flagged, setFlagged] = useState<ProductFieldKey[]>([]);
   const [reveal, setReveal] = useState<{ id: string } | null>(null);
@@ -353,8 +357,6 @@ export default function ProductFormModal({
     }
     const gst = Number(form.gst_rate);
     if (Number.isNaN(gst) || gst < 0 || gst > 100) return 'GST rate must be between 0 and 100.';
-    const hsn = hsnProblem(form.hsn_sac);
-    if (hsn) return hsn;
     if (unitIsCustom && !customUnit.trim()) return 'Enter a unit name.';
     if (form.is_producable && form.production_cost !== '' && Number(form.production_cost) < 0) {
       return 'Production cost cannot be negative.';
@@ -390,6 +392,16 @@ export default function ProductFormModal({
       setReveal({ id: 'product-current-stock' });
       return;
     }
+
+    if (hsnProblem(form.hsn_sac)) {
+      // Said under the HSN field, not as a red box at the bottom of the sheet,
+      // which a phone user has to scroll to (#1525, like the quick-add #1440).
+      setError('');
+      setHsnRefused(true);
+      setReveal({ id: 'product-hsn' });
+      return;
+    }
+    setHsnRefused(false);
 
     const message = validate();
     if (message) {
@@ -557,15 +569,22 @@ export default function ProductFormModal({
               <span>HSN / SAC code (optional)</span>
               <input
                 id="product-hsn"
-                aria-describedby="product-hsn-hint"
+                aria-describedby={hsnError ? 'product-hsn-error product-hsn-hint' : 'product-hsn-hint'}
+                aria-invalid={hsnError ? true : undefined}
                 className="input"
                 inputMode="numeric"
                 value={form.hsn_sac}
                 onChange={(e) => {
                   update('hsn_sac', e.target.value);
+                  setHsnRefused(false);
                   setError(errorAfterHsnEdit);
                 }}
               />
+              {hsnError ? (
+                <p className="field-error field-error--block" id="product-hsn-error" role="alert">
+                  {hsnError}
+                </p>
+              ) : null}
               <p className="field-hint" id="product-hsn-hint">4, 6 or 8 digits, on your supplier's bill. You can add it later.</p>
             </label>
 

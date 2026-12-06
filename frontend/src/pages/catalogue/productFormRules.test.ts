@@ -2,11 +2,14 @@ import { describe, expect, test } from 'vitest';
 import {
   GST_SLABS,
   HSN_ERROR,
+  HSN_ALL_ZEROS_ERROR,
   HSN_FIELD_ERROR,
   hsnSavedNote,
   shownHsnError,
   countsStockByDefault,
+  errorAfterHsnEdit,
   hsnProblem,
+  isAllZeroHsn,
   isGstSlab,
   plainProductError,
   productFieldProblems,
@@ -39,6 +42,33 @@ describe('HSN/SAC', () => {
   test('says what is wrong in words, not a column name', () => {
     for (const code of ['610', '61091', 'abcd']) expect(hsnProblem(code)).toBe(HSN_ERROR);
     expect(HSN_ERROR).not.toMatch(/hsn sac:/i);
+  });
+
+  test('refuses a code made only of zeros, whatever its length, even with spaces (issue 1525)', () => {
+    for (const code of ['0000', '000000', '00000000', '00000', ' 0000 ']) {
+      expect(hsnProblem(code)).toBe(HSN_ALL_ZEROS_ERROR);
+    }
+  });
+
+  test('keeps other codes as they were: a made-up 4-digit code still saves', () => {
+    expect(hsnProblem('1234')).toBe('');
+    expect(isAllZeroHsn('1000')).toBe(false);
+    expect(isAllZeroHsn('')).toBe(false);
+    expect(isAllZeroHsn('0')).toBe(true);
+  });
+
+  test('editing the field withdraws either HSN complaint, and only those', () => {
+    expect(errorAfterHsnEdit(HSN_ERROR)).toBe('');
+    expect(errorAfterHsnEdit(HSN_ALL_ZEROS_ERROR)).toBe('');
+    expect(errorAfterHsnEdit('SKU already exists')).toBe('SKU already exists');
+  });
+
+  test('shows the all-zeros message under the field, the digits one as before, only after a refused save', () => {
+    expect(shownHsnError(true, '0000')).toBe(HSN_ALL_ZEROS_ERROR);
+    expect(shownHsnError(true, ' 0000 ')).toBe(HSN_ALL_ZEROS_ERROR);
+    expect(shownHsnError(true, '610')).toBe(HSN_FIELD_ERROR);
+    expect(shownHsnError(false, '0000')).toBe('');
+    expect(shownHsnError(true, '6109')).toBe('');
   });
 
   test('rewrites the server message that names the column, and leaves others alone', () => {

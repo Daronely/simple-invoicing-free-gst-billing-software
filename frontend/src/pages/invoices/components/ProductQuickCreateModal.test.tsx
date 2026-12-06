@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import ProductQuickCreateModal, { SerialTrackingHint, productFormFromLine, productFormOnOpen, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
+import { HSN_ALL_ZEROS_ERROR, HSN_FIELD_ERROR, shownHsnError } from '../../catalogue/productFormRules';
 
 /* Server rendering reads a zustand store's initial state, where the dialog is
    closed, so the store is swapped for one that has it open. */
@@ -163,6 +164,21 @@ describe('ProductQuickCreateModal HSN field (issue 1440)', () => {
     expect(html).not.toContain('modal-product-hsn-sac-error');
     expect(html).not.toContain('Save without HSN code');
     expect(html).toContain('aria-describedby="modal-product-hsn-sac-hint"');
+  });
+});
+
+describe('ProductQuickCreateModal HSN field (issue 1525)', () => {
+  it('refuses an all-zero code with the all-zeros message, while the length error keeps its wording', () => {
+    expect(shownHsnError(true, '0000')).toBe(HSN_ALL_ZEROS_ERROR);
+    expect(shownHsnError(true, ' 0000 ')).toBe(HSN_ALL_ZEROS_ERROR);
+    expect(shownHsnError(true, '610')).toBe(HSN_FIELD_ERROR);
+  });
+
+  it('says the message under the field, with the skip button still there, because both sheets share the rule', () => {
+    expect(modalSource).toMatch(/setHsnRefused\(true\);/);
+    expect(modalSource).toMatch(/setReveal\(\{ id: 'modal-product-hsn-sac' \}\);/);
+    expect(modalSource).toContain('{HSN_SKIP_LABEL}');
+    expect(modalSource).toMatch(/aria-describedby=\{hsnError \? 'modal-product-hsn-sac-error modal-product-hsn-sac-hint' : 'modal-product-hsn-sac-hint'\}/);
   });
 });
 
